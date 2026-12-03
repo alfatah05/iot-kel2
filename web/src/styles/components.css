@@ -1,0 +1,193 @@
+/*
+ * Gaya komponen bersama. Hanya memakai token (var(--...)).
+ * Katalog dan aturan pemakaian: docs/DESIGN-SYSTEM.md
+ */
+
+/* ---------- Kaca ---------- */
+.glass {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight);
+}
+
+/* ---------- Header ---------- */
+.header { display: flex; align-items: center; justify-content: space-between; min-height: 48px; }
+.who { display: flex; align-items: center; gap: var(--space-3); }
+.avatar {
+  width: var(--tap-min); height: var(--tap-min); border-radius: var(--radius-pill);
+  background: var(--color-fg); color: var(--color-fg-inverse);
+  display: flex; align-items: center; justify-content: center;
+}
+.who small { display: block; font-size: var(--text-sm-plus); color: var(--color-fg-muted); line-height: 1.2; }
+.who strong {
+  display: flex; align-items: center; gap: var(--space-1);
+  font-size: var(--text-lg); font-weight: 700; letter-spacing: -0.02em; line-height: 1.2;
+}
+.icon-btn {
+  position: relative; width: var(--tap-min); height: var(--tap-min); border-radius: var(--radius-pill);
+  display: flex; align-items: center; justify-content: center;
+}
+.icon-btn .dot {
+  position: absolute; top: 10px; right: 11px; width: 9px; height: 9px;
+  border-radius: var(--radius-pill); background: var(--status-error); border: 2px solid var(--color-bg-elevated);
+}
+
+/* ---------- Pill status ---------- */
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+  border-radius: var(--radius-pill); font-size: var(--text-sm); font-weight: 600;
+}
+.pill i { width: 6px; height: 6px; border-radius: var(--radius-pill); background: currentColor; display: block; }
+.pill.green { background: var(--status-ok-bg); color: var(--status-ok); }
+.pill.red   { background: var(--status-error-bg); color: var(--status-error); }
+.pill.amber { background: var(--status-warn-bg); color: var(--status-warn); }
+.pill.gray  { background: var(--status-idle-bg); color: var(--status-idle-fg); }
+
+/* ---------- Delta (turun = hemat = hijau, naik = boros = merah) ---------- */
+.delta {
+  display: inline-flex; align-items: center; gap: var(--space-1); padding: 6px 11px;
+  border-radius: var(--radius-pill); background: var(--status-ok-bg); color: var(--status-ok);
+  font-size: var(--text-sm-plus); font-weight: 600;
+}
+.delta.up { background: var(--status-error-bg); color: var(--status-error); }
+
+/* ---------- Kartu hero ---------- */
+.hero { border-radius: var(--radius-xl); padding: 22px; }
+.row { display: flex; align-items: center; justify-content: space-between; }
+.label { font-size: var(--text-base); color: rgba(255, 255, 255, 0.65); font-weight: 500; }
+.big { display: flex; align-items: baseline; gap: 6px; }
+.big b { font-size: var(--text-hero); font-weight: 700; letter-spacing: -0.03em; line-height: 1; }
+.big span { font-size: 18px; font-weight: 500; color: var(--color-fg-muted); }
+.hero .sub { margin-top: var(--space-2); font-size: var(--text-sm-plus); color: var(--color-fg-muted); }
+.hr { height: 1px; background: var(--divider); margin: 18px 0 var(--space-4); }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.stat span { display: block; font-size: var(--text-sm); color: var(--color-fg-muted); margin-bottom: var(--space-1); }
+.stat b { font-size: var(--text-xl); font-weight: 650; letter-spacing: -0.02em; }
+.stat b small { font-size: var(--text-sm-plus); font-weight: 500; color: var(--color-fg-muted); }
+
+/* ---------- Grafik batang ---------- */
+.bars { display: flex; align-items: flex-end; gap: 3px; height: 62px; margin-top: var(--space-5); }
+.bars div { flex: 1; min-width: 0; border-radius: var(--radius-pill); background: var(--chart-bar); }
+.bars div.now { background: var(--chart-bar-now); }
+.bars div.future { background: var(--chart-bar-future); }
+.axis { display: flex; justify-content: space-between; margin-top: var(--space-2); font-size: var(--text-xs); color: var(--color-fg-muted); }
+
+/* ---------- Kartu ringkas ---------- */
+.duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.mini { border-radius: var(--radius-lg); padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+.mini .num { font-size: var(--text-2xl); font-weight: 700; letter-spacing: -0.03em; line-height: 1; }
+.mini .num small { font-size: var(--text-base); font-weight: 500; color: var(--color-fg-muted); }
+.mini .cap { font-size: var(--text-sm); color: var(--color-fg-muted); }
+
+/* ---------- Progress ---------- */
+.progress { height: 8px; border-radius: var(--radius-pill); background: var(--track-bg); overflow: hidden; }
+.progress div { height: 100%; border-radius: var(--radius-pill); background: var(--color-fg); }
+
+/* ---------- Pill insight ---------- */
+.insight { display: flex; align-items: center; gap: var(--space-3); padding: 12px 16px 12px 12px; border-radius: var(--radius-pill); }
+.insight .ic {
+  width: 40px; height: 40px; flex-shrink: 0; border-radius: var(--radius-pill);
+  background: var(--status-warn-bg); display: flex; align-items: center; justify-content: center;
+}
+.insight .tx { flex: 1; min-width: 0; }
+.insight .tx b { display: block; font-size: var(--text-base); font-weight: 600; }
+.insight .tx span { font-size: var(--text-sm); color: var(--color-fg-muted); }
+
+/* ---------- Judul seksi ---------- */
+.sec { display: flex; align-items: baseline; justify-content: space-between; margin-top: 6px; }
+.sec h2 { margin: 0; font-size: var(--text-lg); font-weight: 700; letter-spacing: -0.02em; }
+.sec span { font-size: var(--text-sm-plus); color: var(--color-fg-muted); }
+
+/* ---------- Chip filter ---------- */
+.chips { display: flex; gap: var(--space-2); overflow-x: auto; margin: 0 calc(var(--app-gutter) * -1); padding: 0 var(--app-gutter); scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip {
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; padding: 9px 15px; min-height: 40px;
+  border-radius: var(--radius-pill); font-size: var(--text-base); font-weight: 600; white-space: nowrap;
+  background: var(--glass-bg); border: 1px solid var(--glass-border);
+}
+.chip em { font-style: normal; font-weight: 500; color: var(--color-fg-muted); }
+.chip.active { background: var(--color-fg); color: var(--color-fg-inverse); border-color: var(--color-fg); }
+.chip.active em { color: rgba(0, 0, 0, 0.55); }
+
+/* ---------- Segmented control ---------- */
+.seg { display: flex; padding: var(--space-1); border-radius: var(--radius-pill); gap: var(--space-1); }
+.seg button {
+  flex: 1; min-height: 40px; border-radius: var(--radius-pill); font-size: var(--text-base); font-weight: 600;
+  color: var(--color-fg-soft); transition: background var(--duration), color var(--duration);
+}
+.seg button.active { background: var(--color-fg); color: var(--color-fg-inverse); }
+
+/* ---------- Lingkaran ikon ---------- */
+.dev-ic {
+  width: var(--tap-min); height: var(--tap-min); border-radius: var(--radius-pill);
+  display: flex; align-items: center; justify-content: center;
+  background: var(--surface-subtle); color: rgba(255, 255, 255, 0.8);
+}
+.on .dev-ic { background: var(--color-fg); color: var(--color-fg-inverse); }
+.offline .dev-ic { background: var(--status-error-bg); color: var(--status-error); }
+.warn .dev-ic { background: var(--status-warn-bg); color: var(--status-warn); }
+
+/* ---------- Kartu perangkat (grid 2 kolom) ---------- */
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.dev { border-radius: var(--radius-lg); padding: 14px; min-height: 156px; display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-3); }
+.dev-top { display: flex; align-items: center; justify-content: space-between; }
+.dev h3 { margin: 0; font-size: var(--text-md); font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; }
+.dev p { margin: 3px 0 0; font-size: var(--text-sm); color: var(--color-fg-muted); }
+.dev-bot { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.dev-bot b { font-size: var(--text-sm-plus); font-weight: 600; color: var(--color-fg-soft); }
+
+/* ---------- Switch ---------- */
+.switch { width: 50px; height: var(--tap-min); display: flex; align-items: center; justify-content: flex-end; }
+.track {
+  width: 46px; height: 28px; padding: 3px; border-radius: var(--radius-pill);
+  display: flex; align-items: center; justify-content: flex-start;
+  background: var(--switch-off-bg); transition: background var(--duration);
+}
+.track i { width: 22px; height: 22px; border-radius: var(--radius-pill); background: var(--color-fg); transition: transform var(--duration), background var(--duration); }
+.on .track { background: var(--color-fg); }
+.on .track i { background: var(--color-fg-inverse); transform: translateX(18px); }
+
+/* ---------- Kartu baris (list 1 kolom) ---------- */
+.ulist { display: flex; flex-direction: column; gap: var(--space-3); }
+.ucard { border-radius: var(--radius-lg); padding: 14px var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
+.ucard-top { display: flex; align-items: center; gap: var(--space-3); }
+.ucard .nm { flex: 1; min-width: 0; }
+.ucard h3 { margin: 0; font-size: var(--text-md); font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; }
+.ucard p { margin: 2px 0 0; font-size: var(--text-sm); color: var(--color-fg-muted); }
+.ucard .val { text-align: right; flex-shrink: 0; }
+.ucard .val b { display: block; font-size: var(--text-md); font-weight: 700; letter-spacing: -0.01em; }
+.ucard .val b small { font-size: var(--text-sm); font-weight: 500; color: var(--color-fg-muted); }
+.ucard .val span { font-size: var(--text-sm); color: var(--color-fg-muted); }
+.ubar { display: flex; align-items: center; gap: 10px; }
+.ubar .progress { flex: 1; height: 6px; }
+.ubar span { font-size: var(--text-sm); color: var(--color-fg-muted); min-width: 44px; text-align: right; }
+
+/* ---------- Keadaan kosong ---------- */
+.empty { text-align: center; padding: 28px 0; font-size: var(--text-base); color: var(--color-fg-muted); }
+
+/* ---------- Bottom nav pill (hanya ikon) ---------- */
+.nav {
+  position: fixed; left: 50%; bottom: max(var(--nav-bottom), env(safe-area-inset-bottom));
+  transform: translateX(-50%); z-index: var(--z-nav);
+  display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2); border-radius: var(--radius-pill);
+  background: var(--glass-nav-bg);
+  -webkit-backdrop-filter: var(--glass-nav-blur); backdrop-filter: var(--glass-nav-blur);
+  border: 1px solid var(--glass-nav-border);
+  box-shadow: var(--shadow-float), var(--glass-highlight);
+}
+.nav button {
+  width: 56px; height: 48px; border-radius: var(--radius-pill);
+  display: flex; align-items: center; justify-content: center;
+  color: var(--status-idle-fg); transition: background var(--duration), color var(--duration);
+}
+.nav button.active { background: var(--color-fg); color: var(--color-fg-inverse); }
+
+/* ---------- Fade di dasar layar ---------- */
+.fade {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-fade); pointer-events: none;
+  height: calc(136px + env(safe-area-inset-bottom));
+  background: linear-gradient(to top, var(--fade-1) 0%, var(--fade-2) 38%, transparent 100%);
+}
