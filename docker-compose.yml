@@ -1,5 +1,8 @@
-# Dua kontainer: server Node.js dan Caddy. Batas memori disesuaikan untuk VPS 2 GB.
-# Bangun frontend dulu:  cd web && npm ci && npm run build
+# Mode VPS + Nginx: hanya API server di localhost:3000.
+# Static web dilayani Nginx dari ./web/dist — tidak pakai Caddy.
+#
+#   docker compose up -d --build
+#   curl http://127.0.0.1:3000/api/health
 
 services:
   server:
@@ -8,30 +11,10 @@ services:
     env_file: .env
     environment:
       PORT: "3000"
+      HOST: "0.0.0.0"
       DB_PATH: /data/iot.db
     volumes:
-      - ./data:/data          # berkas SQLite (+ -wal, -shm)
-    expose:
-      - "3000"
-    mem_limit: 256m
-
-  caddy:
-    image: caddy:2-alpine
-    restart: unless-stopped
-    environment:
-      DOMAIN: ${DOMAIN}
+      - ./data:/data
     ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./web/dist:/srv/web:ro
-      - caddy_data:/data      # sertifikat TLS
-      - caddy_config:/config
-    depends_on:
-      - server
-    mem_limit: 64m
-
-volumes:
-  caddy_data:
-  caddy_config:
+      - "127.0.0.1:3000:3000"
+    mem_limit: 256m

@@ -1,7 +1,7 @@
 import Fastify from 'fastify';
-import websocket from '@fastify/websocket';
 import { config } from './config.js';
-import { registerNodeHub } from './ws/nodeHub.js';
+import { registerNodeRoutes } from './http/nodeRoutes.js';
+import { nodeRegistry } from './services/nodeRegistry.js';
 
 const app = Fastify({
   logger: {
@@ -9,27 +9,25 @@ const app = Fastify({
   },
 });
 
-await app.register(websocket);
-
-const nodeHub = registerNodeHub(app);
+registerNodeRoutes(app);
 
 app.get('/api/health', async () => ({
   ok: true,
   stage: 0,
-  nodesOnline: nodeHub.onlineCount(),
+  transport: 'http-poll',
+  nodesOnline: nodeRegistry.onlineCount(),
   ts: Math.floor(Date.now() / 1000),
 }));
-
-// Placeholder client WS — penuh di fase berikutnya
-app.get('/ws/client', { websocket: true }, (socket) => {
-  socket.close(4001, 'not_implemented_stage0');
-});
 
 try {
   await app.listen({ port: config.port, host: config.host });
   app.log.info(
-    { port: config.port, nodeTokenSet: Boolean(config.nodeToken) },
-    'iot-monitor server stage 0 ready — try GET /api/health and /ws/node',
+    {
+      port: config.port,
+      pollIntervalS: config.pollIntervalS,
+      nodeTokenSet: Boolean(config.nodeToken),
+    },
+    'iot-monitor stage 0 ready — HTTP polling (POST /api/node/poll)',
   );
 } catch (err) {
   app.log.error(err);

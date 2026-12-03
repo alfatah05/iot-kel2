@@ -1,36 +1,28 @@
-# Stage 0 — Kerangka server + deploy
+# Stage 0 — HTTP polling + health
 
 ## Selesai kalau
-`GET /api/health` OK dan `wss://<domain>/ws/node` bisa handshake (`hello` → `hello_ack`).
 
-## Deploy Docker (lengkap)
+- `GET /api/health` → `ok: true`, `transport: "http-poll"`
+- `POST /api/node/poll` dengan Bearer token → `200` + `interval` + `cmds`
 
-Lihat panduan langkah demi langkah:
+## Deploy
 
-**[docs/DOCKER-SETUP.md](docs/DOCKER-SETUP.md)** — dari install Docker, isi `.env`, build web, `compose up`, sampai browser & WebSocket terhubung.
+Lihat **[docs/DEPLOY.md](docs/DEPLOY.md)** (Nginx + Docker server saja).
 
-## Tes cepat lokal (tanpa Docker)
+WebSocket dan Caddy **tidak** dipakai.
+
+## Tes lokal
 
 ```bash
-cp .env.example .env
-# isi NODE_TOKEN
-
 cd server && npm install
-npm start
+NODE_TOKEN=dev-node-token-change-me npm start
 
-curl http://127.0.0.1:3000/api/health
+curl -s http://127.0.0.1:3000/api/health
+
+curl -s -X POST http://127.0.0.1:3000/api/node/poll \
+  -H "Authorization: Bearer dev-node-token-change-me" \
+  -H "Content-Type: application/json" \
+  -d '{"fw":"0.0.0","seq":1,"devs":[{"id":"teras","w":12,"on":true}]}'
 ```
 
-### WebSocket node
-
-```bash
-wscat -c "ws://127.0.0.1:3000/ws/node" \
-  -H "Authorization: Bearer dev-node-token-change-me"
-# kirim:
-{"t":"hello","fw":"0.0.0","devs":[{"id":"teras","type":"lamp"}]}
-```
-
-## Web build (GitHub Actions)
-
-Workflow `.github/workflows/build-web.yml` → artifact **`web-dist`**.  
-Di VPS: ekstrak ke `web/dist` (dibutuhkan Caddy). Detail ada di DOCKER-SETUP.md.
+Protokol: [docs/PROTOCOL.md](docs/PROTOCOL.md)

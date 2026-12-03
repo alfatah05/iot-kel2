@@ -1,5 +1,5 @@
 /**
- * Konfigurasi Stage 0 — baca env, nilai default aman untuk lokal.
+ * Konfigurasi Stage 0 — polling HTTP.
  */
 function int(name, fallback) {
   const v = process.env[name];
@@ -11,8 +11,10 @@ function int(name, fallback) {
 export const config = {
   port: int('PORT', 3000),
   host: process.env.HOST || '0.0.0.0',
-  /** Token tunggal untuk ESP di Stage 0 (nanti diganti token per-node di DB). */
+  /** Token tunggal untuk ESP (Stage 0). Nanti per-node di DB. */
   nodeToken: process.env.NODE_TOKEN || 'dev-node-token-change-me',
-  telemetryIntervalS: int('TELEMETRY_INTERVAL_S', 10),
+  /** Interval poll yang diminta server ke ESP (detik). */
+  pollIntervalS: int('TELEMETRY_INTERVAL_S', 10),
+  /** Node offline jika tidak ada poll selama ini (detik). */
   offlineAfterS: int('OFFLINE_AFTER_S', 45),
 };
