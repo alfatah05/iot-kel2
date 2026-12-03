@@ -1,8 +1,9 @@
-# Mode VPS + Nginx: hanya API server di localhost:3000.
-# Static web dilayani Nginx dari ./web/dist — tidak pakai Caddy.
+# Opsional: jalankan API di Docker.
+# Bisa juga tanpa Docker: cd server && npm install && npm start
+# Nginx di host yang proxy /api ke port ini.
 #
 #   docker compose up -d --build
-#   curl http://127.0.0.1:3000/api/health
+#   curl http://127.0.0.1:3001/api/health
 
 services:
   server:
@@ -16,5 +17,6 @@ services:
     volumes:
       - ./data:/data
     ports:
-      - "127.0.0.1:3000:3000"
+      # Host 3001 → container 3000 (hindari bentrok port 3000 di VPS shared)
+      - "127.0.0.1:3001:3000"
     mem_limit: 256m
