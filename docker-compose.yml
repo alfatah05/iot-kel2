@@ -1,9 +1,8 @@
-# Opsional: jalankan API di Docker.
-# Bisa juga tanpa Docker: cd server && npm install && npm start
-# Nginx di host yang proxy /api ke port ini.
+# TIDAK dipakai di jalur default.
+# Deploy resmi: Node + Nginx — lihat docs/DEPLOY.md
 #
-#   docker compose up -d --build
-#   curl http://127.0.0.1:3001/api/health
+# File ini hanya cadangan jika suatu saat ingin containerize API.
+# Port host 3001.
 
 services:
   server:
@@ -17,6 +16,5 @@ services:
     volumes:
       - ./data:/data
     ports:
-      # Host 3001 → container 3000 (hindari bentrok port 3000 di VPS shared)
       - "127.0.0.1:3001:3000"
     mem_limit: 256m
