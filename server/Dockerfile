@@ -2,9 +2,8 @@ FROM node:22-slim
 WORKDIR /app
 ENV NODE_ENV=production
 
-# Dependensi dipasang setelah package.json diisi (lihat README, bagian Memulai)
-COPY package*.json ./
-RUN npm ci --omit=dev
+COPY package.json package-lock.json* ./
+RUN if [ -f package-lock.json ]; then npm ci --omit=dev; else npm install --omit=dev; fi
 
 COPY src ./src
 EXPOSE 3000
