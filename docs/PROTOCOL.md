@@ -2,13 +2,32 @@
 
 Versi protokol: **1**
 
-Transport: **MQTT** lewat broker Mosquitto di VPS. ESP32 terhubung keluar ke broker (TLS, port 8883);
+Transport: **MQTT** lewat broker Mosquitto 2 yang berjalan di Docker di VPS (`dewa.nbil.my.id`, lihat
+[DOCKER-SETUP.md](./DOCKER-SETUP.md)). ESP32 terhubung keluar ke broker (TLS, port 8883);
 backend Node terhubung ke broker secara lokal (port 1883, hanya 127.0.0.1).
-Browser **tidak** bicara MQTT — hanya REST ke backend.
+Browser **tidak** bicara MQTT — hanya REST ke backend. Listener WebSocket broker (9001, lokal) belum dipakai.
 
 ```text
 ESP32 <--MQTT/TLS 8883--> Mosquitto <--MQTT 127.0.0.1:1883--> Backend Node <--REST--> Browser
 ```
+
+## Parameter koneksi ESP
+
+| Parameter | Nilai |
+|---|---|
+| Host / port | `dewa.nbil.my.id` / `8883` |
+| TLS | TLS 1.2+, sertifikat server diverifikasi dengan Root CA ISRG Root X1 (tanpa `setInsecure()`) |
+| Waktu | Jam harus sudah sinkron (NTP) sebelum TLS, kalau tidak sertifikat dianggap belum berlaku |
+| Username | `NODE_ID` (harus ada di `passwd` broker) |
+| Client ID | `NODE_ID` (client ID kembar akan saling memutus) |
+| Password | password node di broker |
+| Keep-alive / buffer | 30 detik / 512 byte |
+| Last Will | `iot/<NODE_ID>/status` = `offline`, QoS 1, retained |
+| WiFi | 2.4 GHz saja; untuk ESP32-C3 Super Mini mungkin perlu `WiFi.setTxPower(WIFI_POWER_8_5dBm)` |
+
+Sketsa uji yang sudah terbukti menyambung memakai topik `test/esp32c3` dan `test/esp32c3/status`. Topik itu hanya
+untuk uji. Firmware proyek memakai pola di bawah (`iot/<nodeId>/...`), yang juga dipakai backend dan ACL.
+Usulan `devices/<id>/...` di laporan instalasi server tidak dipakai.
 
 ## Topik
 
@@ -31,6 +50,9 @@ Tidak ada perubahan kode server.
 Username MQTT ESP = `NODE_ID`. File `deploy/mosquitto/acl` memakai `%u`, sehingga tiap ESP hanya bisa
 menulis `telemetry/status/ack` miliknya dan membaca `cmd/config` miliknya. ESP tidak bisa
 menyamar sebagai node lain. User `backend` boleh semua topik `iot/#`.
+
+Di broker yang berjalan sekarang, ACL baru berisi akun uji `iotadmin` (`readwrite #`). User `backend`, user per node,
+dan baris `pattern` harus ditambahkan (lihat [DOCKER-SETUP.md](./DOCKER-SETUP.md)), lalu `iotadmin` dihapus.
 
 ## telemetry (ESP → server)
 
@@ -103,7 +125,9 @@ Jam diambil dari NTP; jika belum sinkron, jadwal dianggap "selalu aktif" supaya 
 
 ## REST API untuk browser/admin
 
-Semua `/api/nodes*` butuh `Authorization: Bearer <API_TOKEN>` (login user menyusul).
+Web memanggil path relatif `/api/...` pada origin yang sama (Nginx → `127.0.0.1:3001`). Semua `/api/nodes*` butuh
+`Authorization: Bearer <API_TOKEN>` (login user menyusul); `/api/health` terbuka. Data node (state, config, riwayat
+perintah) diambil dari memori backend; riwayat jangka panjang masuk MariaDB di fase 2 ([DATABASE.md](./DATABASE.md)).
 
 | Method | Path | Fungsi |
 |---|---|---|

@@ -1,3 +1,6 @@
+> **DOKUMEN LAMA — JANGAN DIPAKAI.** Folder `iot-monitor/` adalah salinan rancangan awal (WebSocket, SQLite, Caddy/Docker).
+> Yang berlaku adalah dokumen di folder induk: `../README.md`, `../STAGE1.md`, `../docs/DEPLOY.md`.
+
 # IoT Monitor
 
 Website monitoring penggunaan listrik dan perangkat IoT (lampu, smart plug, kipas, sensor) berbasis ESP32.
