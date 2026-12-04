@@ -2,7 +2,11 @@
   <div class="glow a" aria-hidden="true"></div>
   <div class="glow b" aria-hidden="true"></div>
   <div class="app" :class="{ 'no-nav-pad': hideNav }">
-    <RouterView />
+    <RouterView v-slot="{ Component }">
+      <Transition name="view" mode="out-in">
+        <component :is="Component" />
+      </Transition>
+    </RouterView>
   </div>
   <div v-if="!hideNav" class="fade" aria-hidden="true"></div>
   <BottomNav v-if="!hideNav" />
@@ -18,7 +22,6 @@ import { useNodesStore } from './stores/nodes.js';
 const route = useRoute();
 const session = useSessionStore();
 const nodes = useNodesStore();
-
 const hideNav = computed(() => Boolean(route.meta.hideNav));
 
 let timer = null;
