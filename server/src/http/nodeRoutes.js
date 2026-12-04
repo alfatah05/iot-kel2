@@ -34,10 +34,6 @@ function bearerToken(req) {
   return auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
 }
 
-/**
- * REST untuk browser/admin. ESP tidak memakai HTTP lagi (lewat MQTT).
- * Semua route /api/nodes* butuh Bearer API_TOKEN (login user: fase berikutnya).
- */
 export function registerNodeRoutes(app, { registry, bridge, config }) {
   app.register(async (api) => {
     api.addHook('onRequest', async (req, reply) => {
@@ -47,7 +43,6 @@ export function registerNodeRoutes(app, { registry, bridge, config }) {
       }
     });
 
-    // Daftar semua node + status terakhir
     api.get('/api/nodes', async () => ({ ok: true, nodes: registry.list() }));
 
     api.get('/api/nodes/:id', async (req, reply) => {
@@ -56,10 +51,9 @@ export function registerNodeRoutes(app, { registry, bridge, config }) {
       return { ok: true, node: snap };
     });
 
-    // Perintah: { "dev": "lampu", "action": "set", "on": true } atau { "dev": "lampu", "action": "auto" }
     api.post('/api/nodes/:id/cmd', async (req, reply) => {
       const nodeId = req.params.id;
-      if (!registry.has(nodeId)) return reply.code(404).send({ ok: false, err: 'node_not_found' });
+      if (!registry.has(nodeId)) registry.ensure(nodeId);
 
       const parsed = cmdBody.safeParse(req.body ?? {});
       if (!parsed.success) {
@@ -81,10 +75,9 @@ export function registerNodeRoutes(app, { registry, bridge, config }) {
       return { ok: true, id, pending: true };
     });
 
-    // Jadwal & konfigurasi (retained di broker → ESP menerima lagi saat reconnect)
     api.put('/api/nodes/:id/config', async (req, reply) => {
       const nodeId = req.params.id;
-      if (!registry.has(nodeId)) return reply.code(404).send({ ok: false, err: 'node_not_found' });
+      if (!registry.has(nodeId)) registry.ensure(nodeId);
 
       const parsed = configBody.safeParse(req.body ?? {});
       if (!parsed.success) {
