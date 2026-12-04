@@ -1,12 +1,5 @@
 // Lampu otomatis ESP32-C3 — PIR + jadwal + kontrol manual lewat MQTT.
-//
-// Logika lampu berjalan LOKAL di ESP, jadi tetap bekerja walau WiFi/broker mati.
-// Server hanya mengirim perintah manual dan jadwal.
-//
-// Mode:
-//   auto   : ON jika (dalam jadwal) DAN (ada gerakan dalam hold terakhir)
-//   manual : mengikuti {"action":"set","on":true|false}
-//   auto   : {"action":"auto"}; reboot juga kembali ke auto.
+// SAFE_MODE (config.h): 1 = jangan drive pin relay; log Serial saja.
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -17,6 +10,10 @@
 #include <time.h>
 
 #include "config.h"
+
+#ifndef SAFE_MODE
+#define SAFE_MODE 1
+#endif
 
 #if MQTT_USE_TLS
 static WiFiClientSecure net;
@@ -92,7 +89,12 @@ static void savePrefs() {
 }
 
 static void applyRelay(bool on) {
+#if SAFE_MODE
+  Serial.printf("[SAFE] relay would be %s (GPIO %d not driven)\n", on ? "ON" : "OFF", PIN_RELAY);
+#else
   digitalWrite(PIN_RELAY, (on != (bool)RELAY_ACTIVE_LOW) ? HIGH : LOW);
+  Serial.printf("relay %s\n", on ? "ON" : "OFF");
+#endif
 }
 
 static bool motionActive() {
@@ -118,6 +120,7 @@ static void publishTelemetry() {
   char buf[320];
   size_t n = serializeJson(doc, buf, sizeof(buf));
   mqtt.publish(tTelemetry, reinterpret_cast<const uint8_t*>(buf), n, false);
+  Serial.printf(">> telemetry seq=%lu on=%d\n", (unsigned long)seqNo, lampOn);
 }
 
 static void publishAck(const char* id, bool ok, const char* err = nullptr) {
@@ -131,13 +134,14 @@ static void publishAck(const char* id, bool ok, const char* err = nullptr) {
   char buf[192];
   size_t n = serializeJson(doc, buf, sizeof(buf));
   mqtt.publish(tAck, reinterpret_cast<const uint8_t*>(buf), n, false);
+  Serial.printf(">> ack id=%s ok=%d\n", id, ok);
 }
 
 static void handleCmd(JsonDocument& doc) {
   const char* id = doc["id"] | "";
   const char* dev = doc["dev"] | DEV_ID;
   const char* action = doc["action"] | "";
-
+  Serial.printf("<< cmd id=%s dev=%s action=%s\n", id, dev, action);
   if (strcmp(dev, DEV_ID) != 0) {
     publishAck(id, false, "unknown_dev");
     return;
@@ -188,7 +192,6 @@ static void onMessage(char* topic, uint8_t* payload, unsigned int len) {
 }
 
 static void connectMqtt() {
-  // TLS butuh jam valid; jangan connect sebelum NTP sinkron (kecuali insecure uji).
 #if MQTT_USE_TLS && !MQTT_INSECURE
   if (!timeSynced()) {
     Serial.println("mqtt: tunggu NTP…");
@@ -208,7 +211,11 @@ static void connectMqtt() {
 
 void setup() {
   Serial.begin(115200);
+  delay(500);
+  Serial.printf("\n=== iot-kel2 FW %s SAFE_MODE=%d NODE=%s ===\n", FW_VERSION, SAFE_MODE, NODE_ID);
+#if !SAFE_MODE
   pinMode(PIN_RELAY, OUTPUT);
+#endif
   pinMode(PIN_PIR, INPUT);
   applyRelay(false);
   loadPrefs();
@@ -234,7 +241,6 @@ void setup() {
 
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
-  // ESP32-C3 Super Mini: daya TX lebih rendah sering lebih stabil di WiFi 2.4
   WiFi.setTxPower(WIFI_POWER_8_5dBm);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   configTime(TZ_OFFSET_S, 0, "pool.ntp.org", "time.google.com");
@@ -245,7 +251,6 @@ void setup() {
 
 void loop() {
   uint32_t now = millis();
-
   if (WiFi.status() != WL_CONNECTED) {
     if (now - lastWifiTryMs > 15000) {
       lastWifiTryMs = now;
