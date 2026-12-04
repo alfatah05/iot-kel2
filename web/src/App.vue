@@ -1,8 +1,11 @@
 <template>
-  <div class="app-shell" :class="{ 'no-nav': hideNav }">
+  <div class="glow a" aria-hidden="true"></div>
+  <div class="glow b" aria-hidden="true"></div>
+  <div class="app" :class="{ 'no-nav-pad': hideNav }">
     <RouterView />
-    <BottomNav v-if="!hideNav" />
   </div>
+  <div v-if="!hideNav" class="fade" aria-hidden="true"></div>
+  <BottomNav v-if="!hideNav" />
 </template>
 
 <script setup>
@@ -29,3 +32,7 @@ onMounted(async () => {
 });
 onUnmounted(() => { if (timer) clearInterval(timer); });
 </script>
+
+<style>
+.app.no-nav-pad { padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+</style>
