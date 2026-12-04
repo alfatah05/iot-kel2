@@ -1,5 +1,5 @@
-import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
+import { createAuthGuard } from './authPlugin.js';
 
 const PROTOCOL_VERSION = 1;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -23,25 +23,11 @@ const configBody = z
     message: 'isi minimal "sched" atau "hold"',
   });
 
-function safeEqual(a, b) {
-  const ba = Buffer.from(a);
-  const bb = Buffer.from(b);
-  return ba.length === bb.length && timingSafeEqual(ba, bb);
-}
-
-function bearerToken(req) {
-  const auth = req.headers.authorization || '';
-  return auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-}
-
 export function registerNodeRoutes(app, { registry, bridge, config }) {
+  const authGuard = createAuthGuard(config);
+
   app.register(async (api) => {
-    api.addHook('onRequest', async (req, reply) => {
-      const token = bearerToken(req);
-      if (!token || !config.apiToken || !safeEqual(token, config.apiToken)) {
-        return reply.code(401).send({ ok: false, err: 'unauthorized' });
-      }
-    });
+    api.addHook('onRequest', authGuard);
 
     api.get('/api/nodes', async () => ({ ok: true, nodes: registry.list() }));
 
