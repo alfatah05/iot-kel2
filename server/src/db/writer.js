@@ -1,11 +1,11 @@
 /**
  * Persist MQTT events ke MariaDB.
- * Gagal tulis DB tidak memutus jalur MQTT.
  */
 import { query, isDbAvailable } from './pool.js';
 
 const lastSampleAt = new Map();
 const lastOn = new Map();
+const ratedWattCache = new Map();
 
 function now() {
   return Math.floor(Date.now() / 1000);
@@ -28,13 +28,21 @@ async function ensureNode(nodeId, fw) {
   );
 }
 
-async function ensureDevice(nodeId, deviceId) {
+async function ensureDevice(nodeId, deviceId, watt) {
   await query(
     `INSERT INTO devices (node_id, device_id, name, device_type, load_kind, rated_watt)
-     VALUES (?, ?, ?, 'lamp', 'load', 12)
-     ON DUPLICATE KEY UPDATE name = name`,
-    [nodeId, deviceId, deviceId],
+     VALUES (?, ?, ?, 'lamp', 'load', ?)
+     ON DUPLICATE KEY UPDATE
+       rated_watt = COALESCE(VALUES(rated_watt), rated_watt)`,
+    [nodeId, deviceId, deviceId, watt ?? 12],
   );
+  if (typeof watt === 'number' && watt > 0) {
+    ratedWattCache.set(`${nodeId}:${deviceId}`, watt);
+    await query(
+      `UPDATE devices SET rated_watt = ? WHERE node_id = ? AND device_id = ?`,
+      [watt, nodeId, deviceId],
+    );
+  }
 }
 
 export async function onStatus(nodeId, status) {
@@ -61,7 +69,8 @@ export async function onTelemetry(nodeId, payload) {
   for (const d of devs) {
     if (!d?.id) continue;
     const deviceId = d.id;
-    await ensureDevice(nodeId, deviceId);
+    const reportedW = typeof d.w === 'number' ? d.w : typeof d.watt === 'number' ? d.watt : null;
+    await ensureDevice(nodeId, deviceId, reportedW);
 
     const key = `${nodeId}:${deviceId}`;
     const isOn = Boolean(d.on);
@@ -80,16 +89,17 @@ export async function onTelemetry(nodeId, payload) {
     if (ts - last < 60) continue;
     lastSampleAt.set(key, ts);
 
-    const watt = typeof d.w === 'number' ? d.w : isOn ? 12 : 0;
+    const watt = reportedW ?? ratedWattCache.get(key) ?? (isOn ? 12 : 0);
+
     await query(
       `INSERT IGNORE INTO telemetry_samples
          (node_id, device_id, sampled_at, watt, volt, amp, is_on)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [nodeId, deviceId, ts, watt, d.v ?? null, d.a ?? null, isOn ? 1 : 0],
+      [nodeId, deviceId, ts, isOn ? watt : 0, d.v ?? null, d.a ?? null, isOn ? 1 : 0],
     );
 
     const onSec = isOn ? 60 : 0;
-    const kwh = (onSec * watt) / 3_600_000;
+    const kwh = (onSec * (isOn ? watt : 0)) / 3_600_000;
     const hs = hourStart(ts);
     await query(
       `INSERT INTO telemetry_hourly
@@ -101,7 +111,7 @@ export async function onTelemetry(nodeId, payload) {
          sample_count = sample_count + 1,
          max_watt = GREATEST(max_watt, VALUES(max_watt)),
          on_seconds = on_seconds + VALUES(on_seconds)`,
-      [nodeId, deviceId, hs, kwh, watt, watt, onSec],
+      [nodeId, deviceId, hs, kwh, isOn ? watt : 0, isOn ? watt : 0, onSec],
     );
   }
 }
