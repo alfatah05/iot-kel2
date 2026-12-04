@@ -54,5 +54,25 @@ export const useNodesStore = defineStore('nodes', () => {
     return sendCmd(nodeId, { dev: devId || 'lampu', action: 'set', on: Boolean(on) });
   }
 
-  return { list, loading, error, lastFetch, onlineCount, fetchAll, byId, sendCmd, toggleDevice, setLocalOn };
+  async function saveConfig(nodeId, body) {
+    const res = await api.config(nodeId, body);
+    const n = list.value.find((x) => x.id === nodeId);
+    if (n) n.config = { ...(n.config || {}), ...body };
+    setTimeout(() => fetchAll(), 800);
+    return res;
+  }
+
+  return {
+    list,
+    loading,
+    error,
+    lastFetch,
+    onlineCount,
+    fetchAll,
+    byId,
+    sendCmd,
+    toggleDevice,
+    setLocalOn,
+    saveConfig,
+  };
 });
