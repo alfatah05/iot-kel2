@@ -48,8 +48,6 @@
         </article>
       </div>
     </template>
-
-    <button class="btn-glass glass" type="button" style="margin-top:4px" @click="load">Muat lagi</button>
   </div>
 </template>
 

@@ -49,15 +49,23 @@
       </div>
       <div class="hr"></div>
       <div class="stats">
-        <div class="stat"><span>Terpantau</span><b>{{ current.s1 }}</b></div>
-        <div class="stat"><span>Beban lain</span><b>{{ current.s2 }}</b></div>
-        <div class="stat"><span>{{ current.s3l }}</span><b>{{ current.s3 }}</b></div>
+        <div class="stat">
+          <span>Terpantau</span>
+          <b>{{ current.s1 }} <small>kWh</small></b>
+        </div>
+        <div class="stat">
+          <span>Beban lain</span>
+          <b>{{ current.s2 }} <small>kWh</small></b>
+        </div>
+        <div class="stat">
+          <span>{{ current.s3l }}</span>
+          <b>{{ current.s3 }} <small>kWh</small></b>
+        </div>
       </div>
     </section>
 
     <div class="sec"><h2>Per perangkat</h2><span>Terbesar dulu</span></div>
-    <div v-if="loading" class="empty">Memuat…</div>
-    <div v-else class="ulist">
+    <div class="ulist">
       <article v-for="row in usageRows" :key="row.name" class="ucard glass">
         <div class="ucard-top">
           <div class="dev-ic" aria-hidden="true">
@@ -91,52 +99,50 @@ const periods = [
   { id: 'week', label: '7 hari' },
   { id: 'month', label: '30 hari' },
 ];
-const loading = ref(false);
 const live = ref(null);
 
-// Desain asli (fallback sampai DB terisi)
 const design = {
   day: {
     label: 'Total hari ini',
     total: '8,4',
-    cost: 'Est. Rp 12.136 · target 10 kWh',
-    delta: '↓ 12% vs kemarin',
+    cost: 'Lebih hemat dari periode sebelumnya · Est. Rp 12.136',
+    delta: '↓ 12%',
     up: false,
     bars: [10, 14, 12, 8, 6, 8, 18, 30, 45, 55, 60, 52, 48, 50, 58, 62, 70, 65, 50, 35, 25, 18, 14, 10],
     nowIdx: new Date().getHours(),
     axis: ['00', '06', '12', '18', '24'],
-    s1: '6,1 kWh',
-    s2: '2,3 kWh',
-    s3l: 'Rata-rata',
-    s3: '0,35 /jam',
+    s1: '6,1',
+    s2: '2,3',
+    s3l: 'Rata-rata/jam',
+    s3: '0,35',
   },
   week: {
     label: 'Total 7 hari',
     total: '54,2',
-    cost: 'Est. Rp 78.290',
-    delta: '↓ 5% vs minggu lalu',
+    cost: 'Lebih hemat dari periode sebelumnya · Est. Rp 78.290',
+    delta: '↓ 5%',
     up: false,
     bars: [40, 55, 48, 62, 58, 70, 65],
     nowIdx: 6,
     axis: ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'],
-    s1: '41 kWh',
-    s2: '13,2 kWh',
-    s3l: 'Rata-rata',
-    s3: '7,7 /hari',
+    s1: '41',
+    s2: '13,2',
+    s3l: 'Rata-rata/hari',
+    s3: '7,7',
   },
   month: {
     label: 'Total 30 hari',
     total: '214',
-    cost: 'Est. Rp 309.000',
-    delta: '↑ 3% vs bulan lalu',
+    cost: 'Sedikit naik dari periode sebelumnya · Est. Rp 309.000',
+    delta: '↑ 3%',
     up: true,
     bars: [45, 50, 48, 55, 52, 60, 58, 62, 55, 50, 48, 52, 58, 65, 60, 55, 50, 48, 52, 58, 62, 68, 70, 65, 60, 55, 50, 48, 52, 58],
     nowIdx: 29,
     axis: ['1', '8', '15', '22', '30'],
-    s1: '168 kWh',
-    s2: '46 kWh',
-    s3l: 'Rata-rata',
-    s3: '7,1 /hari',
+    s1: '168',
+    s2: '46',
+    s3l: 'Rata-rata/hari',
+    s3: '7,1',
   },
 };
 
@@ -153,25 +159,21 @@ const hasLive = computed(() => live.value?.source === 'db' && Number(live.value?
 const current = computed(() => {
   if (hasLive.value) {
     const d = live.value;
-    const bars = Array.isArray(d.bars) && d.bars.length ? d.bars : design[period.value].bars;
+    const bars = Array.isArray(d.bars) && d.bars.length ? d.bars.map((h) => Math.max(4, Number(h) || 0)) : design[period.value].bars;
+    const unit = period.value === 'day' ? 'jam' : 'hari';
     return {
-      label:
-        period.value === 'day'
-          ? 'Total hari ini'
-          : period.value === 'week'
-            ? 'Total 7 hari'
-            : 'Total 30 hari',
+      label: design[period.value].label,
       total: d.totalKwhLabel || String(d.totalKwh ?? 0),
-      cost: d.totalCost || 'Est. —',
-      delta: 'Data live',
+      cost: `Est. ${d.totalCost || '—'}`,
+      delta: 'Live',
       up: false,
-      bars: bars.map((h) => Math.max(4, Number(h) || 0)),
+      bars,
       nowIdx: period.value === 'day' ? new Date().getHours() : bars.length - 1,
       axis: design[period.value].axis,
-      s1: `${d.devices?.length || 0} dev`,
-      s2: '—',
-      s3l: 'Sumber',
-      s3: 'DB',
+      s1: String(d.totalKwhLabel || d.totalKwh || 0),
+      s2: '0',
+      s3l: `Rata-rata/${unit}`,
+      s3: '—',
     };
   }
   return design[period.value];
@@ -191,13 +193,10 @@ const usageRows = computed(() => {
 });
 
 async function load() {
-  loading.value = true;
   try {
     live.value = await api.usage(period.value);
   } catch {
     live.value = null;
-  } finally {
-    loading.value = false;
   }
 }
 
