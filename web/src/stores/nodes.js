@@ -29,15 +29,30 @@ export const useNodesStore = defineStore('nodes', () => {
     return list.value.find((n) => n.id === id) || null;
   }
 
+  function setLocalOn(nodeId, devId, on) {
+    const n = list.value.find((x) => x.id === nodeId);
+    if (!n) return;
+    const devs = Array.isArray(n.devs) ? [...n.devs] : [];
+    const i = devs.findIndex((d) => d.id === devId);
+    if (i >= 0) {
+      devs[i] = { ...devs[i], on: Boolean(on), w: on ? (devs[i].w || 12) : 0 };
+    } else {
+      devs.push({ id: devId, on: Boolean(on), w: on ? 12 : 0 });
+    }
+    n.devs = devs;
+    n.mode = 'manual';
+  }
+
   async function sendCmd(nodeId, body) {
     const res = await api.cmd(nodeId, body);
-    setTimeout(() => fetchAll(), 800);
+    setTimeout(() => fetchAll(), 1200);
     return res;
   }
 
   async function toggleDevice(nodeId, devId, on) {
-    return sendCmd(nodeId, { dev: devId, action: 'set', on: Boolean(on) });
+    setLocalOn(nodeId, devId, on);
+    return sendCmd(nodeId, { dev: devId || 'lampu', action: 'set', on: Boolean(on) });
   }
 
-  return { list, loading, error, lastFetch, onlineCount, fetchAll, byId, sendCmd, toggleDevice };
+  return { list, loading, error, lastFetch, onlineCount, fetchAll, byId, sendCmd, toggleDevice, setLocalOn };
 });

@@ -40,4 +40,6 @@ export const api = {
   node: (id) => request(`/api/nodes/${encodeURIComponent(id)}`),
   cmd: (id, body) => request(`/api/nodes/${encodeURIComponent(id)}/cmd`, { method: 'POST', body }),
   config: (id, body) => request(`/api/nodes/${encodeURIComponent(id)}/config`, { method: 'PUT', body }),
+  usage: (period = 'day') => request(`/api/usage?period=${encodeURIComponent(period)}`),
+  activity: (limit = 50) => request(`/api/activity?limit=${limit}`),
 };
