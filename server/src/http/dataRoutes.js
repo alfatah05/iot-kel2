@@ -23,7 +23,7 @@ function bearer(req) {
   const a = req.headers.authorization || '';
   return a.startsWith('Bearer ') ? a.slice(7).trim() : '';
 }
-function hourFloor(ts) {
+function hourStart(ts) {
   return ts - (ts % 3600);
 }
 function formatTime(ts) {
@@ -35,11 +35,11 @@ function formatTime(ts) {
   });
 }
 function titleFor(r, data) {
-  switch (r.kind) {
+  switch (r.event_kind) {
     case 'turned_on':
-      return `${r.dev_id || r.node_id} dinyalakan`;
+      return `${r.device_id || r.node_id} dinyalakan`;
     case 'turned_off':
-      return `${r.dev_id || r.node_id} dimatikan`;
+      return `${r.device_id || r.node_id} dimatikan`;
     case 'came_online':
       return `${r.node_id} online`;
     case 'went_offline':
@@ -47,7 +47,7 @@ function titleFor(r, data) {
     case 'cmd':
       return `Perintah ${data?.action || ''} ${data?.on === true ? 'ON' : data?.on === false ? 'OFF' : ''}`.trim();
     default:
-      return r.kind;
+      return r.event_kind;
   }
 }
 
@@ -67,20 +67,6 @@ export function registerDataRoutes(app, { registry }) {
       const from = now - span;
 
       if (!isDbAvailable()) {
-        const rows = [];
-        for (const n of registry.list()) {
-          for (const d of n.devs || []) {
-            rows.push({
-              nodeId: n.id,
-              devId: d.id,
-              name: d.id,
-              room: n.id,
-              kwh: '0',
-              cost: fmtRp(0),
-              pct: 0,
-            });
-          }
-        }
         return {
           ok: true,
           source: 'memory',
@@ -89,24 +75,28 @@ export function registerDataRoutes(app, { registry }) {
           totalKwhLabel: '0',
           totalCost: fmtRp(0),
           bars: [],
-          devices: rows,
+          devices: [],
           note: 'database offline',
         };
       }
 
       const byDev =
         (await query(
-          `SELECT node_id, dev_id, SUM(kwh) AS kwh FROM rollups_hourly
-           WHERE hour_ts >= ? GROUP BY node_id, dev_id ORDER BY kwh DESC`,
+          `SELECT node_id, device_id, SUM(kwh) AS kwh
+           FROM telemetry_hourly
+           WHERE hour_start >= ?
+           GROUP BY node_id, device_id
+           ORDER BY kwh DESC`,
           [from],
         )) || [];
+
       const total = byDev.reduce((s, r) => s + Number(r.kwh || 0), 0);
       const devices = byDev.map((r) => {
         const k = Number(r.kwh || 0);
         return {
           nodeId: r.node_id,
-          devId: r.dev_id,
-          name: r.dev_id,
+          devId: r.device_id,
+          name: r.device_id,
           room: r.node_id,
           kwh: fmtKwh(k),
           cost: fmtRp(k),
@@ -118,18 +108,19 @@ export function registerDataRoutes(app, { registry }) {
       if (period === 'day') {
         const hourly =
           (await query(
-            `SELECT hour_ts, SUM(kwh) AS kwh FROM rollups_hourly
-             WHERE hour_ts >= ? GROUP BY hour_ts ORDER BY hour_ts`,
+            `SELECT hour_start, SUM(kwh) AS kwh FROM telemetry_hourly
+             WHERE hour_start >= ? GROUP BY hour_start ORDER BY hour_start`,
             [now - 86400],
           )) || [];
-        const map = new Map(hourly.map((h) => [Number(h.hour_ts), Number(h.kwh)]));
-        const start = hourFloor(now - 86400);
+        const map = new Map(hourly.map((h) => [Number(h.hour_start), Number(h.kwh)]));
+        const start = hourStart(now - 86400);
         for (let i = 0; i < 24; i++) bars.push(map.get(start + i * 3600) || 0);
       } else {
         const daily =
           (await query(
-            `SELECT FLOOR((hour_ts + ?) / 86400) AS day_bucket, SUM(kwh) AS kwh
-             FROM rollups_hourly WHERE hour_ts >= ? GROUP BY day_bucket ORDER BY day_bucket`,
+            `SELECT FLOOR((hour_start + ?) / 86400) AS day_bucket, SUM(kwh) AS kwh
+             FROM telemetry_hourly WHERE hour_start >= ?
+             GROUP BY day_bucket ORDER BY day_bucket`,
             [TZ, from],
           )) || [];
         bars = daily.map((d) => Number(d.kwh || 0));
@@ -152,31 +143,20 @@ export function registerDataRoutes(app, { registry }) {
     api.get('/api/activity', async (req) => {
       const limit = Math.min(Number(req.query.limit) || 50, 200);
       if (!isDbAvailable()) {
-        const items = [];
-        for (const n of registry.list()) {
-          for (const c of n.cmds || []) {
-            items.push({
-              kind: 'cmd',
-              title: `${c.dev || n.id} · ${c.action}`,
-              sub: `state ${c.state}`,
-              ts: Math.floor(Date.now() / 1000),
-              time: formatTime(Math.floor(Date.now() / 1000)),
-              pill: c.state,
-              pillClass: c.state === 'ok' ? 'green' : c.state === 'pending' ? 'amber' : 'red',
-            });
-          }
-        }
-        return { ok: true, source: 'memory', items: items.slice(0, limit) };
+        return { ok: true, source: 'memory', items: [] };
       }
 
       const rows =
         (await query(
-          `SELECT id, node_id, dev_id, ts, kind, actor, data FROM events ORDER BY ts DESC LIMIT ?`,
+          `SELECT id, node_id, device_id, occurred_at, event_kind, actor, payload_json
+           FROM activity_log
+           ORDER BY occurred_at DESC
+           LIMIT ?`,
           [limit],
         )) || [];
 
       const items = rows.map((r) => {
-        let data = r.data;
+        let data = r.payload_json;
         if (typeof data === 'string') {
           try {
             data = JSON.parse(data);
@@ -185,18 +165,18 @@ export function registerDataRoutes(app, { registry }) {
           }
         }
         const kind =
-          r.kind.startsWith('turned') || r.kind === 'cmd'
+          r.event_kind?.startsWith('turned') || r.event_kind === 'cmd'
             ? 'cmd'
-            : r.kind.includes('online') || r.kind.includes('offline')
+            : r.event_kind?.includes('online') || r.event_kind?.includes('offline')
               ? 'status'
               : 'cmd';
         return {
           id: r.id,
           kind,
           title: titleFor(r, data),
-          sub: [r.actor, r.node_id, r.dev_id].filter(Boolean).join(' · '),
-          ts: r.ts,
-          time: formatTime(r.ts),
+          sub: [r.actor, r.node_id, r.device_id].filter(Boolean).join(' · '),
+          ts: r.occurred_at,
+          time: formatTime(r.occurred_at),
           nodeId: r.node_id,
         };
       });
