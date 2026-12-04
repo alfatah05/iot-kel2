@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { createAuthGuard } from './authPlugin.js';
 
-const PROTOCOL_VERSION = 1;
+const PROTOCOL_VERSION = 2;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 const cmdBody = z
@@ -14,13 +14,23 @@ const cmdBody = z
     message: 'field "on" wajib untuk action "set"',
   });
 
+const scheduleItem = z.object({
+  id: z.string().max(32).optional(),
+  on: z.string().regex(HHMM),
+  off: z.string().regex(HHMM),
+  enabled: z.boolean().optional().default(true),
+  en: z.union([z.boolean(), z.number()]).optional(),
+});
+
 const configBody = z
   .object({
     sched: z.object({ on: z.string().regex(HHMM), off: z.string().regex(HHMM) }).optional(),
+    schedules: z.array(scheduleItem).min(1).max(8).optional(),
     hold: z.number().int().min(5).max(3600).optional(),
+    watt: z.number().min(0.1).max(5000).optional(),
   })
-  .refine((b) => b.sched !== undefined || b.hold !== undefined, {
-    message: 'isi minimal "sched" atau "hold"',
+  .refine((b) => b.sched || b.schedules || b.hold !== undefined || b.watt !== undefined, {
+    message: 'isi minimal schedules, sched, hold, atau watt',
   });
 
 export function registerNodeRoutes(app, { registry, bridge, config }) {
@@ -70,7 +80,25 @@ export function registerNodeRoutes(app, { registry, bridge, config }) {
         return reply.code(400).send({ ok: false, err: 'invalid_body', detail: parsed.error.flatten() });
       }
 
-      const merged = { ...(registry.getConfig(nodeId) ?? {}), ...parsed.data, v: PROTOCOL_VERSION };
+      const prev = registry.getConfig(nodeId) ?? {};
+      const merged = { ...prev, ...parsed.data, v: PROTOCOL_VERSION };
+
+      if (Array.isArray(merged.schedules)) {
+        merged.schedules = merged.schedules.map((s, i) => ({
+          id: s.id || `s${i + 1}`,
+          on: s.on,
+          off: s.off,
+          enabled: s.enabled !== false && s.en !== 0 && s.en !== false,
+        }));
+        if (merged.schedules[0]) {
+          merged.sched = { on: merged.schedules[0].on, off: merged.schedules[0].off };
+        }
+      } else if (merged.sched) {
+        merged.schedules = [
+          { id: 's1', on: merged.sched.on, off: merged.sched.off, enabled: true },
+        ];
+      }
+
       try {
         await bridge.publishConfig(nodeId, merged);
       } catch (err) {
