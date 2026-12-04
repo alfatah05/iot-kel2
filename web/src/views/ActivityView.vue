@@ -11,76 +11,74 @@
         </div>
       </div>
       <div class="header-actions">
-        <button class="icon-btn glass" type="button" aria-label="Notifikasi" @click="$router.push('/notifications')">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
-          <span class="dot"></span>
+        <button class="icon-btn glass" type="button" aria-label="Refresh" @click="load">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
         </button>
       </div>
     </header>
 
-    <div class="chips" role="tablist" aria-label="Filter aktivitas">
+    <div class="chips" role="tablist">
       <button v-for="f in filters" :key="f.id" type="button" class="chip" :class="{ active: filter === f.id }" @click="filter = f.id">{{ f.label }}</button>
     </div>
 
-    <template v-for="group in filteredGroups" :key="group.day">
-      <div class="sec"><h2>{{ group.day }}</h2><span></span></div>
-      <div class="ulist">
-        <article v-for="(item, i) in group.items" :key="i" class="ucard glass">
-          <div class="ucard-top">
-            <div class="dev-ic" :class="{ offline: item.kind === 'status', warn: item.kind === 'warn' }" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4"/><path d="M12 17v4"/><circle cx="12" cy="12" r="3"/></svg>
-            </div>
-            <div class="nm">
-              <h3>{{ item.title }}</h3>
-              <p>{{ item.sub }}</p>
-            </div>
-            <div class="val"><b>{{ item.time }}</b></div>
+    <div v-if="loading" class="empty">Memuat…</div>
+    <div v-else-if="!filtered.length" class="empty">Belum ada aktivitas. Toggle perangkat atau tunggu telemetri ESP.</div>
+    <div v-else class="ulist">
+      <article v-for="(item, i) in filtered" :key="item.id || i" class="ucard glass">
+        <div class="ucard-top">
+          <div class="dev-ic" :class="{ offline: item.kind === 'status' }" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4"/><path d="M12 17v4"/><circle cx="12" cy="12" r="3"/></svg>
           </div>
-          <div v-if="item.pill" class="dev-bot">
-            <span class="pill" :class="item.pillClass"><i></i>{{ item.pill }}</span>
+          <div class="nm">
+            <h3>{{ item.title }}</h3>
+            <p>{{ item.sub }}</p>
           </div>
-        </article>
-      </div>
-    </template>
-
-    <button class="btn-glass glass" type="button" style="margin-top:4px">Muat lagi</button>
+          <div class="val"><b>{{ item.time || formatTs(item.ts) }}</b></div>
+        </div>
+        <div v-if="item.pill" class="dev-bot">
+          <span class="pill" :class="item.pillClass || 'gray'"><i></i>{{ item.pill }}</span>
+        </div>
+      </article>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
+import { api } from '../api/client.js';
 
 const filter = ref('all');
 const filters = [
   { id: 'all', label: 'Semua' },
   { id: 'cmd', label: 'Perintah' },
   { id: 'status', label: 'Status' },
-  { id: 'warn', label: 'Peringatan' },
 ];
+const loading = ref(false);
+const items = ref([]);
 
-const groups = [
-  {
-    day: 'Hari ini',
-    items: [
-      { kind: 'cmd', title: 'Lampu Teras dimatikan', sub: 'oleh Kamu', time: '19:42', pill: null },
-      { kind: 'status', title: 'Kamera Teras offline', sub: 'Tidak merespons', time: '18:05', pill: 'Offline', pillClass: 'red' },
-      { kind: 'cmd', title: 'Lampu Dapur dinyalakan', sub: 'mode otomatis', time: '17:20', pill: null },
-      { kind: 'warn', title: 'Lampu Teras menyala lama', sub: 'Sudah 6 jam', time: '16:10', pill: 'Saran', pillClass: 'amber' },
-    ],
-  },
-  {
-    day: 'Kemarin',
-    items: [
-      { kind: 'cmd', title: 'Smart Plug TV dimatikan', sub: 'oleh Kamu', time: '23:05', pill: null },
-      { kind: 'status', title: 'node-kamar online', sub: 'Koneksi pulih', time: '08:12', pill: 'Online', pillClass: 'green' },
-    ],
-  },
-];
-
-const filteredGroups = computed(() => {
-  if (filter.value === 'all') return groups;
-  return groups
-    .map(g => ({ ...g, items: g.items.filter(i => i.kind === filter.value) }))
-    .filter(g => g.items.length);
+const filtered = computed(() => {
+  if (filter.value === 'all') return items.value;
+  return items.value.filter((i) => i.kind === filter.value);
 });
+
+function formatTs(ts) {
+  if (!ts) return '';
+  return new Date(ts * 1000).toLocaleString('id-ID', {
+    hour: '2-digit', minute: '2-digit', day: '2-digit', month: 'short', timeZone: 'Asia/Jakarta',
+  });
+}
+
+async function load() {
+  loading.value = true;
+  try {
+    const data = await api.activity(80);
+    items.value = data.items || [];
+  } catch (e) {
+    items.value = [];
+  } finally {
+    loading.value = false;
+  }
+}
+
+onMounted(load);
 </script>
