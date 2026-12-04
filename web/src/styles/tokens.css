@@ -1,29 +1,17 @@
-/*
- * Design tokens — satu-satunya sumber nilai desain.
- * Komponen dan halaman tidak boleh memakai warna/radius/ukuran font literal.
- * Dokumentasi: docs/DESIGN-SYSTEM.md
- */
 :root {
-  /* ---------- Warna dasar ---------- */
   --color-bg: #050505;
   --color-bg-elevated: #121212;
   --color-fg: #ffffff;
   --color-fg-muted: rgba(255, 255, 255, 0.62);
   --color-fg-soft: rgba(255, 255, 255, 0.78);
   --color-fg-inverse: #000000;
-
-  /* ---------- Kaca (glass) ---------- */
-  --glass-bg: rgba(255, 255, 255, 0.07);
-  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-bg: linear-gradient(165deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0.045) 48%, rgba(255,255,255,0.06) 100%);
+  --glass-bg-solid: #141414;
+  --glass-border: rgba(255, 255, 255, 0.10);
   --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --glass-blur: blur(24px) saturate(150%);
-
-  --glass-nav-bg: rgba(28, 28, 28, 0.55);
+  --glass-nav-bg: linear-gradient(180deg, rgba(36,36,36,0.98) 0%, rgba(22,22,22,0.98) 100%);
   --glass-nav-border: rgba(255, 255, 255, 0.14);
-  --glass-nav-blur: blur(30px) saturate(170%);
   --shadow-float: 0 14px 40px rgba(0, 0, 0, 0.55);
-
-  /* ---------- Status ---------- */
   --status-ok: #a6ebc0;
   --status-ok-bg: rgba(166, 235, 192, 0.14);
   --status-error: #ffafaf;
@@ -32,59 +20,22 @@
   --status-warn-bg: rgba(255, 211, 138, 0.16);
   --status-idle-fg: rgba(255, 255, 255, 0.72);
   --status-idle-bg: rgba(255, 255, 255, 0.09);
-
-  /* ---------- Elemen visual ---------- */
-  --surface-subtle: rgba(255, 255, 255, 0.1);   /* lingkaran ikon nonaktif */
-  --track-bg: rgba(255, 255, 255, 0.12);        /* latar progress bar */
-  --switch-off-bg: rgba(255, 255, 255, 0.18);
   --divider: rgba(255, 255, 255, 0.1);
+  --track-bg: rgba(255, 255, 255, 0.12);
+  --switch-off-bg: rgba(255, 255, 255, 0.18);
   --chart-bar: rgba(255, 255, 255, 0.3);
   --chart-bar-now: #ffffff;
-  --chart-bar-future: rgba(255, 255, 255, 0.1);
-  --glow-strong: rgba(255, 255, 255, 0.16);
-  --glow-soft: rgba(255, 255, 255, 0.09);
-  --fade-1: rgba(5, 5, 5, 0.8);
-  --fade-2: rgba(5, 5, 5, 0.55);
-
-  /* ---------- Bentuk ---------- */
   --radius-pill: 999px;
-  --radius-xl: 32px; /* kartu hero */
-  --radius-lg: 28px; /* kartu biasa */
-
-  /* ---------- Spasi ---------- */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  --space-7: 32px;
-  --space-8: 40px;
-
-  /* ---------- Layout ---------- */
+  --radius-xl: 32px;
+  --radius-lg: 28px;
+  --radius-md: 20px;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-7: 32px;
   --app-max-width: 430px;
   --app-gutter: 20px;
   --tap-min: 44px;
-  --nav-clearance: 132px; /* padding bawah halaman agar tidak tertutup nav */
-  --nav-bottom: 22px;
-
-  /* ---------- Tipografi ---------- */
+  --nav-clearance: 120px;
   --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --text-xs: 11px;
-  --text-sm: 12px;
-  --text-sm-plus: 13px;
-  --text-base: 14px;
-  --text-md: 15px;
-  --text-lg: 19px;
-  --text-xl: 21px;
-  --text-2xl: 30px;
-  --text-hero: 56px;
-
-  /* ---------- Gerak ---------- */
-  --duration: 200ms;
-
-  /* ---------- Lapisan ---------- */
-  --z-fade: 9;
-  --z-nav: 10;
-  --z-sheet: 20;
+  --text-xs: 11px; --text-sm: 12px; --text-sm-plus: 13px; --text-base: 14px;
+  --text-md: 15px; --text-lg: 19px; --text-xl: 24px; --text-2xl: 32px;
 }
