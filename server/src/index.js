@@ -2,20 +2,16 @@ import Fastify from 'fastify';
 import { config } from './config.js';
 import { registerNodeRoutes } from './http/nodeRoutes.js';
 import { registerDataRoutes } from './http/dataRoutes.js';
+import { registerAuthRoutes } from './http/authRoutes.js';
 import { createMqttBridge } from './mqtt/client.js';
 import { createNodeRegistry } from './services/nodeRegistry.js';
 import { initDb, closeDb, isDbAvailable, getDbError } from './db/pool.js';
 
-const app = Fastify({
-  logger: { level: config.logLevel },
-});
+const app = Fastify({ logger: { level: config.logLevel } });
 
 if (!config.apiToken) {
-  app.log.error('API_TOKEN (atau NODE_TOKEN) belum diisi di .env — server dihentikan');
+  app.log.error('API_TOKEN belum diisi di .env');
   process.exit(1);
-}
-if (config.apiToken === 'dev-node-token-change-me' || config.apiToken === 'ganti-dengan-string-acak-panjang') {
-  app.log.warn('API token masih nilai bawaan — ganti sebelum dibuka ke internet');
 }
 
 await initDb(app.log);
@@ -26,21 +22,18 @@ const registry = createNodeRegistry({
 });
 const bridge = createMqttBridge({ config, registry, log: app.log });
 
+registerAuthRoutes(app, { config });
 registerNodeRoutes(app, { registry, bridge, config });
-registerDataRoutes(app, { registry });
+registerDataRoutes(app, { config });
 
 app.get('/api/health', async () => ({
   ok: true,
-  stage: 2,
+  stage: 3,
   transport: 'mqtt',
   mqttConnected: bridge.isConnected(),
   dbConnected: isDbAvailable(),
   dbError: isDbAvailable() ? null : getDbError() || null,
-  db: {
-    host: config.db.host,
-    name: config.db.name,
-    user: config.db.user,
-  },
+  auth: 'user-jwt+api-token',
   nodesOnline: registry.onlineCount(),
   ts: Math.floor(Date.now() / 1000),
 }));
@@ -58,8 +51,8 @@ process.on('SIGINT', () => shutdown('SIGINT'));
 try {
   await app.listen({ port: config.port, host: config.host });
   app.log.info(
-    { port: config.port, host: config.host, mqtt: config.mqtt.url, base: config.mqtt.baseTopic, db: isDbAvailable() },
-    'iot-monitor stage 2 ready — MQTT + optional MariaDB',
+    { port: config.port, mqtt: config.mqtt.url, db: isDbAvailable(), stage: 3 },
+    'iot-monitor stage 3 — MQTT + MariaDB + user auth',
   );
 } catch (err) {
   app.log.error(err);
