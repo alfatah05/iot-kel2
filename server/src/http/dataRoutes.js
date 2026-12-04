@@ -1,6 +1,5 @@
-import { timingSafeEqual } from 'node:crypto';
 import { query, isDbAvailable } from '../db/pool.js';
-import { config } from '../config.js';
+import { createAuthGuard } from './authPlugin.js';
 
 const TARIFF = Number(process.env.DEFAULT_TARIFF_PER_KWH || 1444.7);
 const TZ = Number(process.env.TZ_OFFSET_MINUTES || 420) * 60;
@@ -13,15 +12,6 @@ function fmtKwh(n) {
 }
 function fmtRp(kwh) {
   return 'Rp ' + Math.round(kwh * TARIFF).toLocaleString('id-ID');
-}
-function safeEq(a, b) {
-  const ba = Buffer.from(a || '');
-  const bb = Buffer.from(b || '');
-  return ba.length === bb.length && ba.length > 0 && timingSafeEqual(ba, bb);
-}
-function bearer(req) {
-  const a = req.headers.authorization || '';
-  return a.startsWith('Bearer ') ? a.slice(7).trim() : '';
 }
 function hourStart(ts) {
   return ts - (ts % 3600);
@@ -51,14 +41,11 @@ function titleFor(r, data) {
   }
 }
 
-export function registerDataRoutes(app, { registry }) {
+export function registerDataRoutes(app, { config }) {
+  const authGuard = createAuthGuard(config);
+
   app.register(async (api) => {
-    api.addHook('onRequest', async (req, reply) => {
-      const token = bearer(req);
-      if (!token || !config.apiToken || !safeEq(token, config.apiToken)) {
-        return reply.code(401).send({ ok: false, err: 'unauthorized' });
-      }
-    });
+    api.addHook('onRequest', authGuard);
 
     api.get('/api/usage', async (req) => {
       const period = ['day', 'week', 'month'].includes(req.query.period) ? req.query.period : 'day';
@@ -72,7 +59,7 @@ export function registerDataRoutes(app, { registry }) {
           source: 'memory',
           period,
           totalKwh: 0,
-          totalKwhLabel: '0',
+          totalKwhLabel: '0,0',
           totalCost: fmtRp(0),
           bars: [],
           devices: [],
@@ -82,11 +69,8 @@ export function registerDataRoutes(app, { registry }) {
 
       const byDev =
         (await query(
-          `SELECT node_id, device_id, SUM(kwh) AS kwh
-           FROM telemetry_hourly
-           WHERE hour_start >= ?
-           GROUP BY node_id, device_id
-           ORDER BY kwh DESC`,
+          `SELECT node_id, device_id, SUM(kwh) AS kwh FROM telemetry_hourly
+           WHERE hour_start >= ? GROUP BY node_id, device_id ORDER BY kwh DESC`,
           [from],
         )) || [];
 
@@ -149,9 +133,7 @@ export function registerDataRoutes(app, { registry }) {
       const rows =
         (await query(
           `SELECT id, node_id, device_id, occurred_at, event_kind, actor, payload_json
-           FROM activity_log
-           ORDER BY occurred_at DESC
-           LIMIT ?`,
+           FROM activity_log ORDER BY occurred_at DESC LIMIT ?`,
           [limit],
         )) || [];
 
