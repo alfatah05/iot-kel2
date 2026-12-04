@@ -1,0 +1,13 @@
+# Salin ke /etc/mosquitto/acl
+#
+# Backend: boleh baca/tulis semua topik iot/
+user backend
+topic readwrite iot/#
+
+# Setiap ESP: username-nya = NODE_ID (%u), jadi hanya bisa menyentuh topik miliknya sendiri.
+# ESP tidak bisa menyamar sebagai node lain atau membaca node lain.
+pattern write iot/%u/telemetry
+pattern write iot/%u/status
+pattern write iot/%u/ack
+pattern read  iot/%u/cmd
+pattern read  iot/%u/config

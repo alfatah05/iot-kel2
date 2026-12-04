@@ -1,73 +1,156 @@
-import { config } from '../config.js';
-
 /**
- * State in-memory Stage 0 (belum DB).
- * - lastSeen / lastPayload per node
- * - antrian perintah menunggu dijemput saat poll
+ * State in-memory per node (ESP32). Node didaftarkan otomatis saat pertama kali
+ * mengirim pesan, jadi menambah ESP baru tidak perlu mengubah kode server.
+ * Belum ke database (Stage berikutnya).
  */
-const nodes = new Map();
+const NODE_ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
+const MAX_NODES = 200;
+const MAX_CMD_LOG = 20;
 
-function ensure(nodeId = 'default') {
-  if (!nodes.has(nodeId)) {
-    nodes.set(nodeId, {
-      id: nodeId,
-      lastSeenAt: 0,
-      lastPayload: null,
-      fw: null,
-      cmds: [],
-    });
-  }
-  return nodes.get(nodeId);
+export function isValidNodeId(id) {
+  return typeof id === 'string' && NODE_ID_RE.test(id);
 }
 
-export const nodeRegistry = {
-  touch(nodeId, payload) {
-    const n = ensure(nodeId);
-    n.lastSeenAt = Math.floor(Date.now() / 1000);
-    n.lastPayload = payload;
-    if (payload?.fw) n.fw = payload.fw;
+export function createNodeRegistry({
+  offlineAfterS = 45,
+  cmdTimeoutMs = 5000,
+  nowFn = () => Math.floor(Date.now() / 1000),
+} = {}) {
+  const nodes = new Map();
+
+  function ensure(nodeId) {
+    if (!isValidNodeId(nodeId)) return null;
+    let n = nodes.get(nodeId);
+    if (!n) {
+      if (nodes.size >= MAX_NODES) return null;
+      n = {
+        id: nodeId,
+        lastSeenAt: 0,
+        status: null, // 'online' | 'offline' | null (belum ada kabar dari LWT)
+        fw: null,
+        mode: null,
+        rssi: null,
+        devs: [],
+        config: null,
+        cmds: new Map(), // id -> {id, dev, action, on, sentAt, state, ...}
+      };
+      nodes.set(nodeId, n);
+    }
     return n;
-  },
+  }
 
-  /** Ambil semua cmd tertunda lalu kosongkan antrian. */
-  takeCommands(nodeId = 'default') {
-    const n = ensure(nodeId);
-    const out = n.cmds.slice();
-    n.cmds = [];
-    return out;
-  },
-
-  /** Enqueue perintah (dari API debug / nanti dari user). */
-  enqueueCmd(nodeId, cmd) {
-    const n = ensure(nodeId);
-    n.cmds.push(cmd);
-    return n.cmds.length;
-  },
-
-  isOnline(nodeId = 'default') {
+  function isOnline(nodeId) {
     const n = nodes.get(nodeId);
     if (!n || !n.lastSeenAt) return false;
-    return Math.floor(Date.now() / 1000) - n.lastSeenAt <= config.offlineAfterS;
-  },
+    if (n.status === 'offline') return false;
+    return nowFn() - n.lastSeenAt <= offlineAfterS;
+  }
 
-  onlineCount() {
-    let c = 0;
-    for (const id of nodes.keys()) {
-      if (this.isOnline(id)) c++;
-    }
-    return c;
-  },
+  function cmdState(c) {
+    if (c.state === 'pending' && Date.now() - c.sentAtMs > cmdTimeoutMs) return 'timeout';
+    return c.state;
+  }
 
-  snapshot(nodeId = 'default') {
-    const n = nodes.get(nodeId);
-    if (!n) return null;
-    return {
-      id: n.id,
-      online: this.isOnline(nodeId),
-      lastSeenAt: n.lastSeenAt,
-      fw: n.fw,
-      pendingCmds: n.cmds.length,
-      lastPayload: n.lastPayload,
-    };
-  },
-};
+  return {
+    ensure,
+
+    /** Telemetri masuk (payload sudah disanitasi oleh topics.js). */
+    touch(nodeId, payload) {
+      const n = ensure(nodeId);
+      if (!n) return null;
+      n.lastSeenAt = nowFn();
+      if (payload.fw) n.fw = payload.fw;
+      if (payload.mode) n.mode = payload.mode;
+      if (typeof payload.rssi === 'number') n.rssi = payload.rssi;
+      if (Array.isArray(payload.devs)) n.devs = payload.devs;
+      return n;
+    },
+
+    /** Dari topik status (retained + Last Will). */
+    setStatus(nodeId, status) {
+      const n = ensure(nodeId);
+      if (!n) return null;
+      n.status = status;
+      if (status === 'online') n.lastSeenAt = nowFn();
+      return n;
+    },
+
+    /** Catat perintah yang baru dipublish, menunggu ack. */
+    trackCmd(nodeId, cmd) {
+      const n = ensure(nodeId);
+      if (!n) return null;
+      n.cmds.set(cmd.id, {
+        id: cmd.id,
+        dev: cmd.dev,
+        action: cmd.action,
+        on: cmd.on,
+        sentAtMs: Date.now(),
+        state: 'pending',
+      });
+      while (n.cmds.size > MAX_CMD_LOG) n.cmds.delete(n.cmds.keys().next().value);
+      return n.cmds.get(cmd.id);
+    },
+
+    applyAck(nodeId, ack) {
+      const n = ensure(nodeId);
+      if (!n) return null;
+      n.lastSeenAt = nowFn();
+      const c = n.cmds.get(ack.id);
+      if (!c) return null;
+      c.state = ack.ok ? 'ok' : 'failed';
+      if (ack.err) c.err = ack.err;
+      return c;
+    },
+
+    /** Konfigurasi (jadwal dsb.) — sumbernya topik config yang retained di broker. */
+    setConfig(nodeId, cfg) {
+      const n = ensure(nodeId);
+      if (!n) return null;
+      n.config = cfg;
+      return n;
+    },
+
+    getConfig(nodeId) {
+      return nodes.get(nodeId)?.config ?? null;
+    },
+
+    has(nodeId) {
+      return nodes.has(nodeId);
+    },
+
+    isOnline,
+
+    onlineCount() {
+      let c = 0;
+      for (const id of nodes.keys()) if (isOnline(id)) c++;
+      return c;
+    },
+
+    snapshot(nodeId) {
+      const n = nodes.get(nodeId);
+      if (!n) return null;
+      return {
+        id: n.id,
+        online: isOnline(nodeId),
+        lastSeenAt: n.lastSeenAt,
+        fw: n.fw,
+        mode: n.mode,
+        rssi: n.rssi,
+        devs: n.devs,
+        config: n.config,
+        cmds: [...n.cmds.values()].map((c) => ({
+          id: c.id,
+          dev: c.dev,
+          action: c.action,
+          on: c.on,
+          state: cmdState(c),
+          err: c.err,
+        })),
+      };
+    },
+
+    list() {
+      return [...nodes.keys()].sort().map((id) => this.snapshot(id));
+    },
+  };
+}

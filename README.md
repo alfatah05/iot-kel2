@@ -1,234 +1,93 @@
 # IoT Monitor
 
-Website monitoring penggunaan listrik dan perangkat IoT (lampu, smart plug, kipas, sensor) berbasis ESP32.
-Mobile-first, PWA. Komunikasi ESP ↔ server memakai **HTTP polling** (bukan WebSocket).
+Website monitoring & kontrol perangkat IoT (lampu otomatis berbasis ESP32-C3), mobile-first.
+Komunikasi ESP ↔ server memakai **MQTT** (Mosquitto di VPS). Tanpa Docker, tanpa WebSocket.
 
-> Kode Stage 0 sudah ada: server poll endpoint, deploy Nginx + Docker (server saja).
-> Lihat [`STAGE0.md`](STAGE0.md) dan [`docs/DEPLOY.md`](docs/DEPLOY.md).
+> Status: **Stage 1** — backend MQTT + firmware lampu (PIR + jadwal) siap diuji.
+> Lihat [`STAGE1.md`](STAGE1.md), [`docs/PROTOCOL.md`](docs/PROTOCOL.md), [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
-## Daftar isi
+## 1. Tujuan
 
-1. [Tujuan dan batasan](#1-tujuan-dan-batasan)
-2. [Stack](#2-stack)
-3. [Arsitektur](#3-arsitektur)
-4. [Komponen dan tanggung jawab](#4-komponen-dan-tanggung-jawab)
-5. [Alur data](#5-alur-data)
-6. [Model data](#6-model-data)
-7. [REST API](#7-rest-api)
-8. [Keamanan](#8-keamanan)
-9. [Deployment](#9-deployment)
-10. [Struktur folder](#10-struktur-folder)
-11. [Pemetaan halaman UI ke data](#11-pemetaan-halaman-ui-ke-data)
-12. [Roadmap](#12-roadmap)
-
-Dokumen pendamping:
-- [`docs/PROTOCOL.md`](docs/PROTOCOL.md) — protokol HTTP polling
-- [`docs/DEPLOY.md`](docs/DEPLOY.md) — deploy VPS (Nginx + Docker server)
-- [`docs/DESIGN-SYSTEM.md`](docs/DESIGN-SYSTEM.md) — sistem desain UI
-
----
-
-## 1. Tujuan dan batasan
-
-**Tujuan**
-
-- Melihat penggunaan listrik secara live (daya, tegangan, arus) dan historis (hari / 7 hari / 30 hari).
-- Mengontrol perangkat IoT (nyala/mati) dari HP.
-- Penggunaan per perangkat + total rumah.
-- Log aktivitas.
-
-**Batasan**
-
-| Batasan | Dampak |
-|---|---|
-| Komunikasi ESP ↔ server = **HTTP polling** | Cukup REST + Nginx; tidak perlu WebSocket di reverse proxy |
-| VPS sering **shared + Nginx sudah ada** | Caddy di Docker tidak dipakai; API di `127.0.0.1:3000` |
-| Server **~2 GB RAM** | SQLite, satu proses Node, tanpa broker |
-| Mobile-first, gelap, glass | Lihat design system |
-
-**Di luar cakupan awal:** multi-tenant besar, app native, OTA firmware, asisten suara.
-
-Latency kontrol perangkat ≈ 0 … interval poll (default 10 detik).
-
----
+- Kontrol lampu dari web: nyala/mati manual, kembali ke mode otomatis.
+- Mode otomatis: lampu menyala saat ada gerakan **dan** dalam jadwal (mis. malam), diatur dari aplikasi.
+- Estimasi pemakaian listrik per hari dari watt lampu × lama nyala (fase berikutnya).
+- Modular: menambah ESP baru cukup `NODE_ID` baru + user broker, tanpa ubah kode server.
 
 ## 2. Stack
 
-| Lapisan | Pilihan | Catatan |
-|---|---|---|
-| Firmware | ESP32 + PlatformIO | HTTPClient + ArduinoJson + PZEM |
-| Server | Node.js 22 + **Fastify** + **zod** | Tanpa `@fastify/websocket` |
-| Database | **SQLite** (nanti `better-sqlite3`, WAL) | Stage 0 masih in-memory untuk presence/cmd queue |
-| Auth node | `Authorization: Bearer <NODE_TOKEN>` | Stage 0: satu token global; nanti per-node di DB |
-| Auth user | Cookie JWT (fase berikutnya) | |
-| Frontend | Vue 3 + Vite + Pinia + Router, PWA | Build → `web/dist` |
-| Reverse proxy | **Nginx** (di host) | Static + proxy `/api` |
-| Proses API | Docker Compose **hanya service `server`** | Port `127.0.0.1:3000` |
-
----
+| Lapisan | Pilihan |
+|---|---|
+| Firmware | ESP32-C3 + PlatformIO (Arduino), PubSubClient, ArduinoJson |
+| Broker | Mosquitto (systemd), TLS 8883 untuk ESP, 1883 lokal untuk backend |
+| Server | Node.js 22 + Fastify + zod + `mqtt` |
+| Database | SQLite (fase berikutnya; saat ini state in-memory + config retained di broker) |
+| Frontend | Vue 3 + Vite + Pinia + Router → `web/dist` |
+| Reverse proxy | Nginx di host (static + `/api`) |
 
 ## 3. Arsitektur
 
 ```text
-  ESP32  --HTTPS POST /api/node/poll-->  Nginx  -->  Node server :3000
-  Browser --HTTPS static + /api/*------>  Nginx  -+->  web/dist
-                                                  +->  Node server :3000
+ESP32 --MQTT/TLS :8883--> Mosquitto <--MQTT 127.0.0.1--> Server Node <--REST--> Nginx <-- Browser
 ```
 
-**Prinsip**
+1. ESP adalah client keluar (tanpa port forwarding).
+2. Logika lampu (PIR + jadwal) berjalan **lokal di ESP**; server hanya kirim perintah & jadwal.
+3. Satu node = satu ESP (`NODE_ID`), boleh banyak perangkat (`devs[]`). Node auto-register.
+4. Browser hanya bicara REST; tidak pernah memegang kredensial MQTT.
+5. Perintah dikirim QoS1, dibalas `ack`; jadwal dikirim retained supaya ESP selalu dapat versi terakhir.
 
-1. ESP adalah client keluar (tidak perlu port forwarding).
-2. Browser tidak bicara langsung ke ESP.
-3. Satu node (ESP) boleh banyak device; Stage 0 memakai node id `default`.
-4. Server sumber kebenaran status; perintah diantrikan dan dijemput saat poll.
-5. Agregasi usage (fase berikutnya) saat data masuk, bukan cron berat.
-
----
-
-## 4. Komponen (Stage 0+)
-
-### Server
-
-| Modul | Tanggung jawab |
-|---|---|
-| `http/nodeRoutes.js` | `POST /api/node/poll`, `/cmd`, `GET /status` |
-| `services/nodeRegistry.js` | lastSeen, antrian cmd (in-memory Stage 0) |
-| `config.js` | env: `NODE_TOKEN`, interval, offline threshold |
-| `index.js` | Fastify + health |
-
-Nanti: `services/ingest.js`, DB repos, auth user routes.
-
-### Web
-
-Views Dashboard / Usage / Activity / Settings; data live dari REST poll atau refresh berkala (bukan WS).
-
-### Firmware
-
-Loop: baca meter → `POST /api/node/poll` → jalankan `cmds` → kirim `acks` di poll berikutnya.
-
----
-
-## 5. Alur data
-
-### Telemetri + perintah (polling)
-
-```text
-ESP                Server
- |-- POST /api/node/poll {devs, acks?} -->|
- |<-- { now, interval, cmds } -----------|
- |  jalankan cmds                        |
- |-- poll berikutnya + acks ------------>|
-```
-
-Detail field: [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
-
-### Presence
-
-Online jika poll terakhir &lt; `OFFLINE_AFTER_S` (default 45s).
-
----
-
-## 6. Model data
-
-Skema SQL: [`server/src/db/schema.sql`](server/src/db/schema.sql).
-Stage 0 belum menulis SQLite; presence/cmd masih memori proses.
-
----
-
-## 7. REST API (inti)
+## 4. REST API (inti)
 
 | Method | Path | Fungsi |
 |---|---|---|
-| GET | `/api/health` | Health + `transport: http-poll` |
-| POST | `/api/node/poll` | Telemetri ESP + ambil `cmds` |
-| POST | `/api/node/cmd` | Antrikan on/off |
-| GET | `/api/node/status` | Debug online |
-| POST | `/api/auth/login` | (fase berikutnya) |
-| GET | `/api/usage` | (fase berikutnya) |
-| GET | `/api/activity` | (fase berikutnya) |
+| GET | `/api/health` | Health + `transport: mqtt` |
+| GET | `/api/nodes` | Semua node + status |
+| GET | `/api/nodes/:id` | Detail node |
+| POST | `/api/nodes/:id/cmd` | on/off manual atau kembali ke auto |
+| PUT | `/api/nodes/:id/config` | Jadwal & durasi tahan setelah gerakan |
+| POST | `/api/auth/login`, GET `/api/usage`, `/api/activity` | (fase berikutnya) |
 
----
+## 5. Keamanan
 
-## 8. Keamanan
+- ESP: username/password MQTT per node + ACL (`%u`) → tiap ESP hanya menyentuh topiknya sendiri; TLS di 8883.
+- Port 1883 hanya `127.0.0.1`; broker `allow_anonymous false`.
+- REST: Bearer `API_TOKEN` (perbandingan constant-time); login user (JWT) menyusul.
+- Validasi body dengan zod; payload MQTT disanitasi dan dibatasi 4 KB.
 
-- HTTPS di Nginx (Let's Encrypt / certbot).
-- Token node di header Bearer; ganti default `NODE_TOKEN`.
-- Validasi body dengan zod; payload kecil.
-- Nanti: hash token per-node di DB, sesi user httpOnly, rate limit.
-
----
-
-## 9. Deployment
-
-Panduan lengkap: **[`docs/DEPLOY.md`](docs/DEPLOY.md)**.
-
-Ringkas:
-
-```bash
-cd /var/www/iot-kel2
-git pull
-docker compose down --remove-orphans   # buang Caddy/WS lama jika ada
-docker compose up -d --build           # hanya server → 127.0.0.1:3000
-# Nginx: deploy/nginx-iot.conf → sites-enabled + certbot
-```
-
-Caddy di Docker **tidak** dipakai di VPS shared.
-
----
-
-## 10. Struktur folder (inti)
+## 6. Struktur folder (inti)
 
 ```text
 iot-kel2/
-├── README.md, STAGE0.md, .env.example
-├── docker-compose.yml          # server saja
-├── deploy/nginx-iot.conf
+├── README.md, STAGE1.md, .env.example
+├── deploy/nginx-iot.conf, deploy/mosquitto/{iot.conf,acl,certbot-deploy-hook.sh}
 ├── docs/PROTOCOL.md, DEPLOY.md, DESIGN-SYSTEM.md
 ├── server/src/
 │   ├── index.js, config.js
+│   ├── mqtt/{client.js,topics.js}
 │   ├── http/nodeRoutes.js
 │   ├── services/nodeRegistry.js
 │   └── db/schema.sql
-├── web/                        # Vue; build → dist
-└── firmware/esp32-node/
+├── server/test/                 # node --test
+├── web/                         # Vue; build → dist
+└── firmware/esp32-node/{platformio.ini,include/config.example.h,src/main.cpp}
 ```
 
----
+`docker-compose.yml` dan `server/Dockerfile` tidak dipakai di jalur ini.
 
-## 11. Pemetaan halaman UI
-
-| Halaman | Sumber data (rencana) |
-|---|---|
-| Dashboard | REST status/devices + poll refresh / usage day |
-| Usage | REST `/api/usage` |
-| Activity | REST `/api/activity` |
-| Settings | REST settings, devices, nodes |
-
-Prototipe UI: `desain_dashboard.html` / `docs/reference/`.
-
----
-
-## 12. Roadmap
+## 7. Roadmap
 
 | Fase | Hasil | Selesai kalau |
 |---|---|---|
-| **0** | Server Fastify + `POST /api/node/poll`, health, deploy Nginx + Docker server | `GET /api/health` ok; poll dengan Bearer mengembalikan `interval` + `cmds` |
-| **1** | ESP32 poll telemetri nyata; server simpan (SQLite); dashboard tampilkan angka | Watt di UI mengikuti beban nyata |
-| **2** | Perintah on/off lewat antrian poll + ack | Toggle di UI mengubah relay; gagal/timeout ditangani |
-| **3** | Agregasi, halaman Usage data real | Grafik 7/30 hari dari rollup |
-| **4** | Auth user, multi-node token di DB, Activity | Login aman; beberapa ESP |
-| **5** | PWA, polish UI, retention | Installable; raw data terpangkas |
-
-**Stage 0 saat ini:** endpoint poll + registry in-memory + compose tanpa Caddy. Belum firmware & DB ingest.
-
----
+| **1** | MQTT end-to-end: ESP ↔ broker ↔ server, perintah + ack, jadwal | Toggle via API menyalakan relay; node baru muncul otomatis |
+| **2** | SQLite: riwayat ON/OFF, estimasi kWh harian | Angka kWh per hari benar terhadap log |
+| **3** | Login user + dashboard Vue dengan polling `/api/nodes` | Kontrol & status dari HP |
+| **4** | Halaman Usage/Activity, jadwal dari UI | Grafik 7/30 hari |
+| **5** | PWA, polish, retention | Installable |
 
 ## Keputusan yang sudah diganti
 
 | Dulu | Sekarang |
 |---|---|
-| WebSocket `/ws/node` | HTTP `POST /api/node/poll` |
-| Caddy di Docker (80/443) | Nginx di host + proxy `/api` |
-| `@fastify/websocket` | Dihapus dari dependencies Stage 0 |
-
-Kalau nanti butuh kontrol &lt;1 detik, WebSocket bisa ditambah lagi tanpa membuang polling.
+| WebSocket `/ws/node` | HTTP polling (Stage 0) → **MQTT** (Stage 1) |
+| Caddy/Docker | Nginx + systemd di host |
+| Token tunggal untuk semua ESP | Kredensial MQTT per node + ACL |

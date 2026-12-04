@@ -1,34 +1,50 @@
 import Fastify from 'fastify';
 import { config } from './config.js';
 import { registerNodeRoutes } from './http/nodeRoutes.js';
-import { nodeRegistry } from './services/nodeRegistry.js';
+import { createMqttBridge } from './mqtt/client.js';
+import { createNodeRegistry } from './services/nodeRegistry.js';
 
 const app = Fastify({
-  logger: {
-    level: process.env.LOG_LEVEL || 'info',
-  },
+  logger: { level: process.env.LOG_LEVEL || 'info' },
 });
 
-registerNodeRoutes(app);
+if (!config.apiToken) {
+  app.log.error('API_TOKEN (atau NODE_TOKEN) belum diisi di .env — server dihentikan');
+  process.exit(1);
+}
+if (config.apiToken === 'dev-node-token-change-me') {
+  app.log.warn('API token masih nilai bawaan — ganti sebelum dibuka ke internet');
+}
+
+const registry = createNodeRegistry({
+  offlineAfterS: config.offlineAfterS,
+  cmdTimeoutMs: config.cmdTimeoutMs,
+});
+const bridge = createMqttBridge({ config, registry, log: app.log });
+
+registerNodeRoutes(app, { registry, bridge, config });
 
 app.get('/api/health', async () => ({
   ok: true,
-  stage: 0,
-  transport: 'http-poll',
-  nodesOnline: nodeRegistry.onlineCount(),
+  stage: 1,
+  transport: 'mqtt',
+  mqttConnected: bridge.isConnected(),
+  nodesOnline: registry.onlineCount(),
   ts: Math.floor(Date.now() / 1000),
 }));
 
+async function shutdown(signal) {
+  app.log.info({ signal }, 'shutting down');
+  await bridge.close();
+  await app.close();
+  process.exit(0);
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+
 try {
   await app.listen({ port: config.port, host: config.host });
-  app.log.info(
-    {
-      port: config.port,
-      pollIntervalS: config.pollIntervalS,
-      nodeTokenSet: Boolean(config.nodeToken),
-    },
-    'iot-monitor stage 0 ready — HTTP polling (POST /api/node/poll)',
-  );
+  app.log.info({ port: config.port, mqtt: config.mqtt.url, base: config.mqtt.baseTopic }, 'iot-monitor stage 1 ready — MQTT');
 } catch (err) {
   app.log.error(err);
   process.exit(1);
