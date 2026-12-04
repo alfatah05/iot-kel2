@@ -5,14 +5,14 @@ import { createMqttBridge } from './mqtt/client.js';
 import { createNodeRegistry } from './services/nodeRegistry.js';
 
 const app = Fastify({
-  logger: { level: process.env.LOG_LEVEL || 'info' },
+  logger: { level: config.logLevel },
 });
 
 if (!config.apiToken) {
   app.log.error('API_TOKEN (atau NODE_TOKEN) belum diisi di .env — server dihentikan');
   process.exit(1);
 }
-if (config.apiToken === 'dev-node-token-change-me') {
+if (config.apiToken === 'dev-node-token-change-me' || config.apiToken === 'ganti-dengan-string-acak-panjang') {
   app.log.warn('API token masih nilai bawaan — ganti sebelum dibuka ke internet');
 }
 
@@ -44,7 +44,10 @@ process.on('SIGINT', () => shutdown('SIGINT'));
 
 try {
   await app.listen({ port: config.port, host: config.host });
-  app.log.info({ port: config.port, mqtt: config.mqtt.url, base: config.mqtt.baseTopic }, 'iot-monitor stage 1 ready — MQTT');
+  app.log.info(
+    { port: config.port, host: config.host, mqtt: config.mqtt.url, base: config.mqtt.baseTopic },
+    'iot-monitor stage 1 ready — MQTT',
+  );
 } catch (err) {
   app.log.error(err);
   process.exit(1);

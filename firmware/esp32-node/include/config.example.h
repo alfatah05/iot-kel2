@@ -1,40 +1,39 @@
 // Salin berkas ini menjadi config.h dan isi nilainya. config.h tidak boleh di-commit.
 #pragma once
 
-// ---- WiFi ----
+// ---- WiFi (2.4 GHz saja; ESP32-C3 tidak support 5 GHz) ----
 #define WIFI_SSID "nama-wifi"
 #define WIFI_PASS "password-wifi"
 
 // ---- Identitas node ----
-// NODE_ID dipakai sebagai: username MQTT, client id, dan bagian topik (iot/<NODE_ID>/...).
-// Harus unik per ESP, hanya huruf/angka/-/_ (maks 32). Contoh: lampu-teras
+// NODE_ID = username MQTT + client id + bagian topik iot/<NODE_ID>/...
+// Harus sama dengan user di mosquitto passwd. Hanya [A-Za-z0-9_-], maks 32.
 #define NODE_ID "lampu1"
-#define DEV_ID "lampu"          // id perangkat di dalam node ini (muncul di telemetri)
+#define DEV_ID "lampu"
 #define FW_VERSION "0.2.0"
 
-// ---- MQTT broker ----
-#define MQTT_HOST "iot.contoh.my.id"
-#define MQTT_PORT 8883          // 8883 = TLS, 1883 = tanpa TLS (hanya untuk uji di LAN)
+// ---- MQTT broker (VPS) ----
+#define MQTT_HOST "dewa.nbil.my.id"
+#define MQTT_PORT 8883
 #define MQTT_USE_TLS 1
-#define MQTT_INSECURE 1         // 1 = tidak memverifikasi sertifikat (hanya uji coba!)
-                                // Produksi: set 0 dan isi MQTT_CA_CERT di bawah.
+#define MQTT_INSECURE 0         // produksi: 0 + isi MQTT_CA_CERT (ISRG Root X1)
 #define MQTT_PASS "password-node-ini"
 #define MQTT_BASE_TOPIC "iot"
 
-// Hanya dipakai bila MQTT_INSECURE = 0. Tempel root CA (untuk Let's Encrypt: ISRG Root X1).
+// Wajib bila MQTT_INSECURE = 0. Tempel PEM ISRG Root X1 (satu baris \n).
 // #define MQTT_CA_CERT "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----\n"
 
 // ---- Waktu (NTP) ----
 #define TZ_OFFSET_S (7 * 3600)  // WIB
 
-// ---- Pin (ESP32-C3: hindari GPIO2, 8, 9 karena strapping) ----
+// ---- Pin (ESP32-C3: hindari GPIO2, 8, 9 strapping) ----
 #define PIN_RELAY 4
-#define PIN_PIR 5               // HC-SR501: output 3.3V, aman untuk pin C3
-#define RELAY_ACTIVE_LOW 0      // 1 jika modul relay aktif saat pin LOW
+#define PIN_PIR 5
+#define RELAY_ACTIVE_LOW 0
 
-// ---- Perilaku bawaan (bisa diubah dari aplikasi lewat topik config) ----
-#define DEFAULT_ON_MIN (18 * 60)  // jadwal aktif mulai 18:00
-#define DEFAULT_OFF_MIN (6 * 60)  // sampai 06:00
-#define DEFAULT_HOLD_S 60         // lampu tetap nyala sekian detik setelah gerakan terakhir
+// ---- Perilaku bawaan (bisa diubah lewat topik config) ----
+#define DEFAULT_ON_MIN (18 * 60)
+#define DEFAULT_OFF_MIN (6 * 60)
+#define DEFAULT_HOLD_S 60
 
-#define TELEMETRY_INTERVAL_MS 15000  // harus < OFFLINE_AFTER_S/2 di server
+#define TELEMETRY_INTERVAL_MS 15000  // < OFFLINE_AFTER_S/2 di server

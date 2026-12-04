@@ -8,26 +8,46 @@ function int(name, fallback) {
   return Number.isFinite(n) ? n : fallback;
 }
 
+function str(name, fallback = '') {
+  const v = process.env[name];
+  if (v === undefined || v === null) return fallback;
+  return String(v).trim();
+}
+
+const LOG_LEVELS = new Set(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']);
+
 export const config = {
-  port: int('PORT', 3000),
-  host: process.env.HOST || '0.0.0.0',
+  port: int('PORT', 3001),
+  host: str('HOST', '127.0.0.1') || '127.0.0.1',
 
   /**
-   * Token untuk REST API (browser/admin → server). ESP tidak memakainya lagi:
-   * ESP berautentikasi ke broker MQTT. NODE_TOKEN lama tetap dibaca agar .env lama jalan.
+   * Token REST (browser/admin). ESP auth lewat MQTT, bukan token ini.
+   * NODE_TOKEN dibaca sebagai cadangan .env lama.
    */
-  apiToken: process.env.API_TOKEN || process.env.NODE_TOKEN || '',
+  apiToken: str('API_TOKEN') || str('NODE_TOKEN'),
 
-  /** Node dianggap offline jika tidak ada pesan selama ini (detik). */
   offlineAfterS: int('OFFLINE_AFTER_S', 45),
-  /** Perintah tanpa ack lebih lama dari ini ditandai timeout (ms). */
   cmdTimeoutMs: int('CMD_TIMEOUT_MS', 5000),
 
   mqtt: {
-    url: process.env.MQTT_URL || 'mqtt://127.0.0.1:1883',
-    username: process.env.MQTT_USER || undefined,
-    password: process.env.MQTT_PASS || undefined,
-    /** Awalan topik: <base>/<nodeId>/<telemetry|status|cmd|ack|config> */
-    baseTopic: process.env.MQTT_BASE_TOPIC || 'iot',
+    url: str('MQTT_URL', 'mqtt://127.0.0.1:1883'),
+    username: str('MQTT_USER') || undefined,
+    password: str('MQTT_PASS') || undefined,
+    baseTopic: str('MQTT_BASE_TOPIC', 'iot') || 'iot',
   },
+
+  /** MariaDB — dibaca kode mulai fase 2. */
+  db: {
+    host: str('DB_HOST', '127.0.0.1'),
+    port: int('DB_PORT', 3306),
+    name: str('DB_NAME', 'iot_monitor'),
+    user: str('DB_USER', 'iot_app'),
+    password: str('DB_PASS'),
+    pool: int('DB_POOL', 5),
+  },
+
+  logLevel: (() => {
+    const l = str('LOG_LEVEL', 'info').toLowerCase();
+    return LOG_LEVELS.has(l) ? l : 'info';
+  })(),
 };

@@ -1,11 +1,14 @@
-# Salin ke /etc/mosquitto/acl
+# Target: salin ke /opt/mosquitto/config/acl lalu: docker kill -s HUP mosquitto
 #
-# Backend: boleh baca/tulis semua topik iot/
+# Backend: semua topik iot/
 user backend
 topic readwrite iot/#
 
-# Setiap ESP: username-nya = NODE_ID (%u), jadi hanya bisa menyentuh topik miliknya sendiri.
-# ESP tidak bisa menyamar sebagai node lain atau membaca node lain.
+# Akun uji sementara — HAPUS setelah backend + node jalan.
+user iotadmin
+topic readwrite #
+
+# Setiap ESP: username = NODE_ID (%u)
 pattern write iot/%u/telemetry
 pattern write iot/%u/status
 pattern write iot/%u/ack

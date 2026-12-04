@@ -4,9 +4,9 @@
 // Server hanya mengirim perintah manual dan jadwal.
 //
 // Mode:
-//   auto   : lampu ON jika (jam sekarang dalam jadwal) DAN (ada gerakan dalam DEFAULT_HOLD_S terakhir)
-//   manual : lampu mengikuti perintah {"action":"set","on":true|false}
-//   kembali ke auto dengan perintah {"action":"auto"}; reboot juga kembali ke auto.
+//   auto   : ON jika (dalam jadwal) DAN (ada gerakan dalam hold terakhir)
+//   manual : mengikuti {"action":"set","on":true|false}
+//   auto   : {"action":"auto"}; reboot juga kembali ke auto.
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -29,7 +29,7 @@ static Preferences prefs;
 static char tTelemetry[64], tStatus[64], tCmd[64], tAck[64], tConfig[64];
 
 struct Settings {
-  uint16_t startMin;  // menit sejak 00:00
+  uint16_t startMin;
   uint16_t endMin;
   uint16_t holdS;
 };
@@ -40,14 +40,13 @@ static bool manualOn = false;
 static bool lampOn = false;
 static bool motionNow = false;
 static bool everMotion = false;
-static bool dirty = true;  // true = kirim telemetri secepatnya
+static bool dirty = true;
 static uint32_t lastMotionMs = 0;
 static uint32_t seqNo = 0;
 static uint32_t lastTelemetryMs = 0;
 static uint32_t lastMqttTryMs = 0;
 static uint32_t lastWifiTryMs = 0;
 
-// ---------------------------------------------------------------- util waktu
 static bool timeSynced() { return time(nullptr) > 1700000000; }
 
 static int nowMinutes() {
@@ -57,14 +56,13 @@ static int nowMinutes() {
   return tmv.tm_hour * 60 + tmv.tm_min;
 }
 
-// Dalam jadwal? Jika jam belum sinkron NTP, anggap "ya" supaya lampu tetap merespons gerakan.
 static bool inWindow() {
   if (!timeSynced()) return true;
   int n = nowMinutes();
   int s = cfg.startMin, e = cfg.endMin;
-  if (s == e) return true;  // 24 jam
+  if (s == e) return true;
   if (s < e) return n >= s && n < e;
-  return n >= s || n < e;  // melewati tengah malam
+  return n >= s || n < e;
 }
 
 static bool parseHHMM(const char* s, uint16_t& out) {
@@ -77,7 +75,6 @@ static bool parseHHMM(const char* s, uint16_t& out) {
   return true;
 }
 
-// ---------------------------------------------------------------- penyimpanan
 static void loadPrefs() {
   prefs.begin("lamp", true);
   cfg.startMin = prefs.getUShort("on", DEFAULT_ON_MIN);
@@ -94,7 +91,6 @@ static void savePrefs() {
   prefs.end();
 }
 
-// ---------------------------------------------------------------- relay & logika
 static void applyRelay(bool on) {
   digitalWrite(PIN_RELAY, (on != (bool)RELAY_ACTIVE_LOW) ? HIGH : LOW);
 }
@@ -108,7 +104,6 @@ static bool desiredLamp() {
   return inWindow() && motionActive();
 }
 
-// ---------------------------------------------------------------- MQTT keluar
 static void publishTelemetry() {
   if (!mqtt.connected()) return;
   JsonDocument doc;
@@ -138,7 +133,6 @@ static void publishAck(const char* id, bool ok, const char* err = nullptr) {
   mqtt.publish(tAck, reinterpret_cast<const uint8_t*>(buf), n, false);
 }
 
-// ---------------------------------------------------------------- MQTT masuk
 static void handleCmd(JsonDocument& doc) {
   const char* id = doc["id"] | "";
   const char* dev = doc["dev"] | DEV_ID;
@@ -157,7 +151,6 @@ static void handleCmd(JsonDocument& doc) {
     publishAck(id, false, "bad_cmd");
     return;
   }
-  // Terapkan langsung supaya ack melaporkan status terbaru.
   lampOn = desiredLamp();
   applyRelay(lampOn);
   publishAck(id, true);
@@ -178,7 +171,6 @@ static void handleConfig(JsonDocument& doc) {
     int h = doc["hold"].as<int>();
     if (h >= 5 && h <= 3600) next.holdS = h;
   }
-  // Config retained datang lagi di tiap reconnect: tulis flash hanya bila berubah.
   if (next.startMin != cfg.startMin || next.endMin != cfg.endMin || next.holdS != cfg.holdS) {
     cfg = next;
     savePrefs();
@@ -195,10 +187,14 @@ static void onMessage(char* topic, uint8_t* payload, unsigned int len) {
   else if (strcmp(topic, tConfig) == 0) handleConfig(doc);
 }
 
-// ---------------------------------------------------------------- koneksi
 static void connectMqtt() {
-  // username = NODE_ID: ACL broker membatasi node hanya ke topik iot/<NODE_ID>/...
-  // Last Will: broker menerbitkan "offline" (retained) bila koneksi putus tiba-tiba.
+  // TLS butuh jam valid; jangan connect sebelum NTP sinkron (kecuali insecure uji).
+#if MQTT_USE_TLS && !MQTT_INSECURE
+  if (!timeSynced()) {
+    Serial.println("mqtt: tunggu NTP…");
+    return;
+  }
+#endif
   if (!mqtt.connect(NODE_ID, NODE_ID, MQTT_PASS, tStatus, 1, true, "offline")) {
     Serial.printf("mqtt gagal, rc=%d\n", mqtt.state());
     return;
@@ -238,6 +234,8 @@ void setup() {
 
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
+  // ESP32-C3 Super Mini: daya TX lebih rendah sering lebih stabil di WiFi 2.4
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   configTime(TZ_OFFSET_S, 0, "pool.ntp.org", "time.google.com");
 
@@ -262,7 +260,6 @@ void loop() {
     mqtt.loop();
   }
 
-  // Logika lampu selalu jalan, tidak bergantung koneksi.
   motionNow = digitalRead(PIN_PIR) == HIGH;
   if (motionNow) {
     lastMotionMs = now;

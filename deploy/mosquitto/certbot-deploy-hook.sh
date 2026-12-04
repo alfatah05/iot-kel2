@@ -1,15 +1,19 @@
 #!/bin/sh
-# Salin sertifikat Let's Encrypt agar bisa dibaca user mosquitto, lalu restart broker.
+# Hook Certbot untuk Mosquitto di Docker (/opt/mosquitto).
 #
-# Pasang sebagai hook perpanjangan otomatis:
+# Pasang:
 #   sudo cp deploy/mosquitto/certbot-deploy-hook.sh /etc/letsencrypt/renewal-hooks/deploy/mosquitto.sh
 #   sudo chmod +x /etc/letsencrypt/renewal-hooks/deploy/mosquitto.sh
-# Jalankan sekali manual untuk pertama kali:
-#   sudo RENEWED_LINEAGE=/etc/letsencrypt/live/iot.domain-mu.com sh deploy/mosquitto/certbot-deploy-hook.sh
+# Uji:
+#   sudo RENEWED_LINEAGE=/etc/letsencrypt/live/dewa.nbil.my.id \
+#     /etc/letsencrypt/renewal-hooks/deploy/mosquitto.sh
+
+# Hanya sertifikat domain broker
+[ "$(basename "$RENEWED_LINEAGE")" = "dewa.nbil.my.id" ] || exit 0
+
 set -e
-DEST=/etc/mosquitto/certs
-mkdir -p "$DEST"
-cp "$RENEWED_LINEAGE/chain.pem" "$RENEWED_LINEAGE/fullchain.pem" "$RENEWED_LINEAGE/privkey.pem" "$DEST/"
-chown mosquitto:mosquitto "$DEST"/*.pem
+DEST=/opt/mosquitto/certs
+cp -L "$RENEWED_LINEAGE/fullchain.pem" "$RENEWED_LINEAGE/privkey.pem" "$DEST/"
+chown root:1883 "$DEST"/*.pem 2>/dev/null || chown root:root "$DEST"/*.pem
 chmod 640 "$DEST"/*.pem
-systemctl restart mosquitto
+docker restart mosquitto
