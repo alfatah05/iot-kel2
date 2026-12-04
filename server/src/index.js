@@ -4,7 +4,7 @@ import { registerNodeRoutes } from './http/nodeRoutes.js';
 import { registerDataRoutes } from './http/dataRoutes.js';
 import { createMqttBridge } from './mqtt/client.js';
 import { createNodeRegistry } from './services/nodeRegistry.js';
-import { initDb, closeDb, isDbAvailable } from './db/pool.js';
+import { initDb, closeDb, isDbAvailable, getDbError } from './db/pool.js';
 
 const app = Fastify({
   logger: { level: config.logLevel },
@@ -35,6 +35,12 @@ app.get('/api/health', async () => ({
   transport: 'mqtt',
   mqttConnected: bridge.isConnected(),
   dbConnected: isDbAvailable(),
+  dbError: isDbAvailable() ? null : getDbError() || null,
+  db: {
+    host: config.db.host,
+    name: config.db.name,
+    user: config.db.user,
+  },
   nodesOnline: registry.onlineCount(),
   ts: Math.floor(Date.now() / 1000),
 }));
