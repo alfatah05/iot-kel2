@@ -1,15 +1,5 @@
-/**
- * Parsing topik + penanganan pesan masuk dari broker.
- * Sengaja tanpa dependensi eksternal supaya mudah diuji.
- *
- * Skema topik:  <base>/<nodeId>/<kind>
- *   telemetry  ESP → server   (JSON, QoS0/1)
- *   status     ESP → server   ("online"/"offline", retained + Last Will)
- *   ack        ESP → server   (JSON, hasil perintah)
- *   cmd        server → ESP   (JSON, QoS1, tidak retained)
- *   config     server → ESP   (JSON, QoS1, retained)
- */
 import { isValidNodeId } from '../services/nodeRegistry.js';
+import * as dbWriter from '../db/writer.js';
 
 export const KINDS = ['telemetry', 'status', 'ack', 'config'];
 const MAX_PAYLOAD = 4096;
@@ -73,9 +63,6 @@ function parseJson(payload) {
   }
 }
 
-/**
- * @returns {string} hasil singkat (untuk log/test): 'telemetry' | 'status' | 'ack' | 'config' | 'ignored:<alasan>'
- */
 export function handleMessage({ topic, payload, base, registry, log }) {
   if (payload.length > MAX_PAYLOAD) return 'ignored:too_large';
   const t = parseTopic(topic, base);
@@ -87,6 +74,7 @@ export function handleMessage({ topic, payload, base, registry, log }) {
     if (s !== 'online' && s !== 'offline') return 'ignored:status_value';
     if (!registry.setStatus(nodeId, s)) return 'ignored:registry';
     log?.info({ nodeId, status: s }, 'node status');
+    dbWriter.onStatus(nodeId, s).catch(() => {});
     return 'status';
   }
 
@@ -96,6 +84,7 @@ export function handleMessage({ topic, payload, base, registry, log }) {
   if (kind === 'telemetry') {
     const clean = sanitizeTelemetry(obj);
     if (!clean || !registry.touch(nodeId, clean)) return 'ignored:telemetry';
+    dbWriter.onTelemetry(nodeId, clean).catch(() => {});
     return 'telemetry';
   }
 
@@ -107,6 +96,7 @@ export function handleMessage({ topic, payload, base, registry, log }) {
       err: typeof obj.err === 'string' ? obj.err.slice(0, 120) : undefined,
     });
     log?.info({ nodeId, ack: obj.id, ok: obj.ok }, 'node ack');
+    dbWriter.onCmdEvent(nodeId, { id: obj.id, dev: obj.dev }, obj.ok ? 'ok' : 'failed').catch(() => {});
     return 'ack';
   }
 
