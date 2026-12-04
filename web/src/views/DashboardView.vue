@@ -18,15 +18,11 @@
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
           <span v-if="notifDot" class="dot"></span>
         </button>
-        <button class="icon-btn glass" type="button" aria-label="Refresh" @click="refresh">
-          <svg :class="{ 'refresh-spin': refreshing }" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
-        </button>
       </div>
     </header>
 
     <HomeDropdown v-model="homeId" :open="homeOpen" :homes="homes" @close="homeOpen = false" @select="onHomeSelect" />
 
-    <!-- Hero: desain sama — Penggunaan hari ini + kWh -->
     <section class="hero glass" aria-label="Penggunaan listrik hari ini">
       <div class="row">
         <span class="label">Penggunaan hari ini</span>
@@ -141,23 +137,16 @@ const busyMap = ref({});
 const roomFilter = ref('Semua');
 const homeOpen = ref(false);
 const homeId = ref('main');
-const refreshing = ref(false);
 const usageDay = ref(null);
 const usageMonth = ref(null);
 const notifDot = ref(false);
 
 const monthTarget = 300;
 const currentHour = new Date().getHours();
-
-// Fallback bar shape (desain) sampai data DB masuk
 const defaultBars = [12, 18, 15, 10, 8, 9, 14, 28, 42, 55, 60, 58, 52, 48, 50, 54, 62, 70, 68, 55, 40, 30, 22, 16];
 
 const homes = computed(() => [
-  {
-    id: 'main',
-    name: 'Rumah Utama',
-    sub: `${nodes.onlineCount} online · ${nodes.list.length} node`,
-  },
+  { id: 'main', name: 'Rumah Utama', sub: `${nodes.onlineCount} online · ${nodes.list.length} node` },
 ]);
 const currentHome = computed(() => homes.value.find((h) => h.id === homeId.value) || homes.value[0]);
 
@@ -173,7 +162,6 @@ const greeting = computed(() => {
 const hourBars = computed(() => {
   const bars = usageDay.value?.bars;
   if (Array.isArray(bars) && bars.length >= 12) {
-    // pad / trim to 24
     const out = bars.slice(0, 24);
     while (out.length < 24) out.push(0);
     return out.map((h) => Math.max(4, Number(h) || 0));
@@ -187,13 +175,9 @@ const todayKwhLabel = computed(() => {
   return todayKwh.value.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 });
 const todaySub = computed(() => {
-  if (usageDay.value?.totalCost && usageDay.value.source === 'db') {
-    return `Est. ${usageDay.value.totalCost}`;
-  }
+  if (usageDay.value?.totalCost && usageDay.value.source === 'db') return `Est. ${usageDay.value.totalCost}`;
   if (usageDay.value?.source === 'memory' || !usageDay.value) {
-    return session.health?.dbConnected
-      ? 'Menunggu data telemetri…'
-      : 'DB belum terhubung · angka akan terisi otomatis';
+    return session.health?.dbConnected ? 'Menunggu data telemetri…' : 'DB belum terhubung · angka akan terisi otomatis';
   }
   return usageDay.value.totalCost || 'Est. —';
 });
@@ -214,47 +198,34 @@ const devices = computed(() => {
         key: `${n.id}:${d.id}`,
         nodeId: n.id,
         devId: d.id || 'lampu',
-        name: prettyName(n.id, d.id),
+        name: d.id === 'lampu' ? n.id : `${n.id} / ${d.id}`,
         room: n.id,
         on: Boolean(d.on),
         online: Boolean(n.online),
         watt: d.w ?? (d.on ? 12 : 0),
-        mode: n.mode,
       });
     }
   }
   return out;
 });
 
-function prettyName(nodeId, devId) {
-  if (devId === 'lampu') return nodeId;
-  return `${nodeId} / ${devId}`;
-}
-
 const roomChips = computed(() => {
   const rooms = new Set(devices.value.map((d) => d.room));
   return ['Semua', ...Array.from(rooms)];
 });
 const filteredDevices = computed(() =>
-  roomFilter.value === 'Semua'
-    ? devices.value
-    : devices.value.filter((d) => d.room === roomFilter.value),
+  roomFilter.value === 'Semua' ? devices.value : devices.value.filter((d) => d.room === roomFilter.value),
 );
 const activeCount = computed(() => devices.value.filter((d) => d.on && d.online).length);
 const offlineCount = computed(() => devices.value.filter((d) => !d.online).length);
 const totalCount = computed(() => devices.value.length);
-const deviceDots = computed(() =>
-  devices.value.slice(0, 8).map((d) => ({ on: d.on && d.online, offline: !d.online })),
-);
-const watts = computed(() =>
-  devices.value.filter((d) => d.on && d.online).reduce((s, d) => s + (Number(d.watt) || 0), 0),
-);
+const deviceDots = computed(() => devices.value.slice(0, 8).map((d) => ({ on: d.on && d.online, offline: !d.online })));
+const watts = computed(() => devices.value.filter((d) => d.on && d.online).reduce((s, d) => s + (Number(d.watt) || 0), 0));
 const amps = computed(() => (watts.value / 221).toFixed(2));
 
 const insightTitle = computed(() => {
   const on = devices.value.find((d) => d.on && d.online);
-  if (on) return `${on.name} sedang nyala`;
-  return 'Belum ada perangkat aktif';
+  return on ? `${on.name} sedang nyala` : 'Belum ada perangkat aktif';
 });
 const insightSub = computed(() => 'Atur jadwal otomatis agar lebih hemat');
 
@@ -278,18 +249,6 @@ async function loadUsage() {
     usageMonth.value = await api.usage('month');
   } catch {
     usageMonth.value = null;
-  }
-}
-
-async function refresh() {
-  refreshing.value = true;
-  try {
-    await session.refreshHealth();
-    await Promise.all([nodes.fetchAll(), loadUsage()]);
-  } finally {
-    setTimeout(() => {
-      refreshing.value = false;
-    }, 400);
   }
 }
 
