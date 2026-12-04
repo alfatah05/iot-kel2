@@ -1,118 +1,149 @@
 <template>
-  <div class="page">
-    <PageHeader
-      :title="node?.id || 'Perangkat'"
-      :subtitle="node?.online ? 'online' : 'offline'"
-      back
-      @refresh="reload"
-    />
-
-    <div v-if="!node" class="glass empty">Node tidak ditemukan</div>
-    <template v-else>
-      <section class="hero">
-        <div class="label">Mode</div>
-        <div class="value" style="font-size:28px">{{ node.mode || '—' }}</div>
-        <div class="soft" style="font-size:13px">fw {{ node.fw || '—' }} · rssi {{ node.rssi ?? '—' }}</div>
-        <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
-          <button class="btn-ghost" @click="setAuto">Mode auto</button>
+  <div class="view">
+    <header class="header">
+      <div class="who">
+        <button class="icon-btn glass" type="button" aria-label="Kembali" @click="$router.back()">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+        </button>
+        <div class="who-text">
+          <small>{{ nodeId }}</small>
+          <strong>{{ device.name }}</strong>
         </div>
-      </section>
+      </div>
+      <div class="header-actions">
+        <button class="icon-btn glass" type="button" aria-label="Refresh" @click="refresh">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
+        </button>
+      </div>
+    </header>
 
-      <div class="section-title"><span>Devices</span></div>
-      <div class="list-card">
-        <div v-for="d in (node.devs || [])" :key="d.id" class="list-row" style="cursor:default">
-          <div>
-            <div style="font-weight:600">{{ d.id }}</div>
-            <div class="muted" style="font-size:12px">{{ d.on ? 'on' : 'off' }}{{ d.motion ? ' · motion' : '' }}</div>
-          </div>
-          <ToggleSwitch :model-value="Boolean(d.on)" @update:model-value="(v) => toggle(d.id, v)" />
+    <section class="hero glass" :class="{ on: device.on, offline: !device.online }">
+      <div class="row">
+        <span class="label">Status</span>
+        <span class="pill" :class="device.online ? (device.on ? 'green' : 'gray') : 'red'"><i></i>{{ device.online ? (device.on ? 'Nyala' : 'Mati') : 'Offline' }}</span>
+      </div>
+      <div class="row" style="margin-top:18px;align-items:center">
+        <div class="dev-ic" style="width:56px;height:56px" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>
         </div>
-        <div v-if="!(node.devs || []).length" class="empty">Tidak ada devs di telemetri</div>
-      </div>
-
-      <div class="section-title"><span>Jadwal (config)</span></div>
-      <div class="list-card" style="padding:16px;display:grid;gap:10px">
-        <label class="muted" style="font-size:12px">Nyala (HH:MM)</label>
-        <input v-model="schedOn" class="field" placeholder="18:00" />
-        <label class="muted" style="font-size:12px">Mati (HH:MM)</label>
-        <input v-model="schedOff" class="field" placeholder="06:00" />
-        <label class="muted" style="font-size:12px">Hold detik</label>
-        <input v-model.number="hold" class="field" type="number" min="5" max="3600" />
-        <button class="btn-primary" :disabled="saving" @click="saveConfig">{{ saving ? 'Menyimpan…' : 'Simpan config' }}</button>
-        <p v-if="msg" class="muted" style="font-size:12px">{{ msg }}</p>
-      </div>
-
-      <div class="section-title"><span>Perintah terakhir</span></div>
-      <div class="list-card">
-        <div v-for="c in (node.cmds || [])" :key="c.id" class="list-row" style="cursor:default">
-          <div>
-            <div style="font-weight:600">{{ c.action }} {{ c.dev }}</div>
-            <div class="muted" style="font-size:12px">{{ c.state }} · {{ c.id }}</div>
-          </div>
+        <div class="switch" style="margin-left:auto">
+          <button class="track" type="button" role="switch" :aria-checked="device.on" :disabled="!device.online || busy" @click="toggle">
+            <i></i>
+          </button>
         </div>
-        <div v-if="!(node.cmds || []).length" class="empty">Belum ada perintah</div>
       </div>
-    </template>
+      <div class="hr"></div>
+      <div class="stats">
+        <div class="stat"><span>Daya</span><b>{{ device.watt }} <small>W</small></b></div>
+        <div class="stat"><span>Mode</span><b>{{ device.mode }}</b></div>
+        <div class="stat"><span>Gerak</span><b>{{ device.motion ? 'Ya' : 'Tidak' }}</b></div>
+      </div>
+    </section>
+
+    <div class="sec"><h2>Kontrol</h2></div>
+    <div class="s-card glass">
+      <button class="s-row" type="button" :disabled="!device.online || busy" @click="setOn(true)">
+        <span class="s-label">Nyalakan manual</span>
+        <span class="s-value">ON</span>
+      </button>
+      <button class="s-row" type="button" :disabled="!device.online || busy" @click="setOn(false)">
+        <span class="s-label">Matikan manual</span>
+        <span class="s-value">OFF</span>
+      </button>
+    </div>
+
+    <div class="sec"><h2>Jadwal (placeholder)</h2></div>
+    <div class="s-card glass">
+      <div class="s-row">
+        <span class="s-label">Mulai</span>
+        <span class="s-value">18:00</span>
+      </div>
+      <div class="s-row">
+        <span class="s-label">Selesai</span>
+        <span class="s-value">06:00</span>
+      </div>
+      <div class="s-row">
+        <span class="s-label">Tahan setelah gerak</span>
+        <span class="s-value">5 menit</span>
+      </div>
+    </div>
+
+    <div class="sec"><h2>Info node</h2></div>
+    <div class="s-card glass">
+      <div class="s-row">
+        <span class="s-label">Node ID</span>
+        <span class="s-value">{{ nodeId }}</span>
+      </div>
+      <div class="s-row">
+        <span class="s-label">Firmware</span>
+        <span class="s-value">{{ device.fw }}</span>
+      </div>
+      <div class="s-row">
+        <span class="s-label">MQTT</span>
+        <span class="s-value">{{ session.health?.mqttConnected ? 'terhubung' : 'down' }}</span>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { useRoute } from 'vue-router';
-import PageHeader from '../components/layout/PageHeader.vue';
-import ToggleSwitch from '../components/ui/ToggleSwitch.vue';
+import { useSessionStore } from '../stores/session.js';
 import { useNodesStore } from '../stores/nodes.js';
-import { api } from '../api/client.js';
 
 const route = useRoute();
+const session = useSessionStore();
 const nodes = useNodesStore();
-const saving = ref(false);
-const msg = ref('');
-const schedOn = ref('18:00');
-const schedOff = ref('06:00');
-const hold = ref(60);
+const busy = ref(false);
 
-const node = computed(() => nodes.byId(route.params.nodeId));
+const nodeId = computed(() => route.params.nodeId);
 
-watch(node, (n) => {
-  if (!n?.config) return;
-  if (n.config.sched?.on) schedOn.value = n.config.sched.on;
-  if (n.config.sched?.off) schedOff.value = n.config.sched.off;
-  if (n.config.hold) hold.value = n.config.hold;
-}, { immediate: true });
+const device = computed(() => {
+  const n = nodes.list.find(x => x.id === nodeId.value);
+  if (n) {
+    const d = n.devs?.[0] || { on: false };
+    return {
+      name: n.id,
+      on: Boolean(d.on),
+      online: Boolean(n.online),
+      watt: d.watt ?? 0,
+      mode: n.mode || 'auto',
+      motion: Boolean(d.motion),
+      fw: n.fw || '1.0.0',
+      devId: d.id || 'device',
+    };
+  }
+  return {
+    name: 'Lampu Teras',
+    on: true,
+    online: true,
+    watt: 12,
+    mode: 'auto',
+    motion: false,
+    fw: '1.0.0',
+    devId: 'lamp',
+  };
+});
 
-async function reload() {
+async function refresh() {
+  await session.refreshHealth();
   await nodes.fetchAll();
 }
-async function toggle(devId, on) {
-  try {
-    await nodes.toggleDevice(route.params.nodeId, devId, on);
-  } catch (e) {
-    alert(e.message);
-  }
+
+async function toggle() {
+  await setOn(!device.value.on);
 }
-async function setAuto() {
-  const dev = node.value?.devs?.[0]?.id || 'lampu';
+
+async function setOn(on) {
+  if (!nodes.list.find(x => x.id === nodeId.value)) return;
+  busy.value = true;
   try {
-    await nodes.sendCmd(route.params.nodeId, { dev, action: 'auto' });
+    await nodes.toggleDevice(nodeId.value, device.value.devId, on);
   } catch (e) {
-    alert(e.message);
-  }
-}
-async function saveConfig() {
-  saving.value = true;
-  msg.value = '';
-  try {
-    await api.config(route.params.nodeId, {
-      sched: { on: schedOn.value, off: schedOff.value },
-      hold: Number(hold.value) || 60,
-    });
-    msg.value = 'Config dipublish (retained).';
-    await nodes.fetchAll();
-  } catch (e) {
-    msg.value = e.message;
+    alert(e.message || 'Gagal');
   } finally {
-    saving.value = false;
+    busy.value = false;
   }
 }
 </script>
