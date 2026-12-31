@@ -32,7 +32,7 @@
     <section class="hero glass" aria-label="Total penggunaan listrik">
       <div class="row">
         <span class="label">{{ current.label }}</span>
-        <span class="delta" :class="{ up: current.up }">{{ current.delta }}</span>
+        <span class="delta">{{ live?.source === 'db' ? 'Live' : 'Menunggu data' }}</span>
       </div>
       <div class="big" style="margin-top:14px"><b>{{ current.total }}</b><span>kWh</span></div>
       <div class="sub">{{ current.cost }}</div>
@@ -41,7 +41,7 @@
           v-for="(h, i) in current.bars"
           :key="i"
           :class="{ now: i === current.nowIdx }"
-          :style="{ height: h + '%' }"
+          :style="{ height: Math.max(4, h) + '%' }"
         ></div>
       </div>
       <div class="axis">
@@ -50,12 +50,8 @@
       <div class="hr"></div>
       <div class="stats">
         <div class="stat">
-          <span>Terpantau</span>
-          <b>{{ current.s1 }} <small>kWh</small></b>
-        </div>
-        <div class="stat">
-          <span>Beban lain</span>
-          <b>{{ current.s2 }} <small>kWh</small></b>
+          <span>Total</span>
+          <b>{{ current.total }} <small>kWh</small></b>
         </div>
         <div class="stat">
           <span>{{ current.s3l }}</span>
@@ -64,9 +60,10 @@
       </div>
     </section>
 
-    <div class="sec"><h2>Per perangkat</h2><span>Terbesar dulu</span></div>
-    <div class="ulist">
-      <article v-for="row in usageRows" :key="row.name" class="ucard glass">
+    <div class="sec"><h2>Per perangkat</h2><span>{{ usageRows.length }} perangkat</span></div>
+    <div v-if="!usageRows.length" class="empty">Belum ada data penggunaan. Nyalakan perangkat agar tercatat.</div>
+    <div v-else class="ulist">
+      <article v-for="row in usageRows" :key="row.name + row.room" class="ucard glass">
         <div class="ucard-top">
           <div class="dev-ic" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>
@@ -101,102 +98,46 @@ const periods = [
 ];
 const live = ref(null);
 
-const design = {
-  day: {
-    label: 'Total hari ini',
-    total: '8,4',
-    cost: 'Lebih hemat dari periode sebelumnya · Est. Rp 12.136',
-    delta: '↓ 12%',
-    up: false,
-    bars: [10, 14, 12, 8, 6, 8, 18, 30, 45, 55, 60, 52, 48, 50, 58, 62, 70, 65, 50, 35, 25, 18, 14, 10],
-    nowIdx: new Date().getHours(),
-    axis: ['00', '06', '12', '18', '24'],
-    s1: '6,1',
-    s2: '2,3',
-    s3l: 'Rata-rata/jam',
-    s3: '0,35',
-  },
-  week: {
-    label: 'Total 7 hari',
-    total: '54,2',
-    cost: 'Lebih hemat dari periode sebelumnya · Est. Rp 78.290',
-    delta: '↓ 5%',
-    up: false,
-    bars: [40, 55, 48, 62, 58, 70, 65],
-    nowIdx: 6,
-    axis: ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'],
-    s1: '41',
-    s2: '13,2',
-    s3l: 'Rata-rata/hari',
-    s3: '7,7',
-  },
-  month: {
-    label: 'Total 30 hari',
-    total: '214',
-    cost: 'Sedikit naik dari periode sebelumnya · Est. Rp 309.000',
-    delta: '↑ 3%',
-    up: true,
-    bars: [45, 50, 48, 55, 52, 60, 58, 62, 55, 50, 48, 52, 58, 65, 60, 55, 50, 48, 52, 58, 62, 68, 70, 65, 60, 55, 50, 48, 52, 58],
-    nowIdx: 29,
-    axis: ['1', '8', '15', '22', '30'],
-    s1: '168',
-    s2: '46',
-    s3l: 'Rata-rata/hari',
-    s3: '7,1',
-  },
+const labels = {
+  day: { label: 'Total hari ini', axis: ['00', '06', '12', '18', '24'], unit: 'jam' },
+  week: { label: 'Total 7 hari', axis: ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'], unit: 'hari' },
+  month: { label: 'Total 30 hari', axis: ['1', '8', '15', '22', '30'], unit: 'hari' },
 };
 
-const designRows = [
-  { name: 'Lampu Teras', room: 'Teras', kwh: '2,8', cost: 'Rp 4.045', pct: 33 },
-  { name: 'Lampu Dapur', room: 'Dapur', kwh: '1,9', cost: 'Rp 2.745', pct: 23 },
-  { name: 'Smart Plug TV', room: 'Ruang tamu', kwh: '1,4', cost: 'Rp 2.022', pct: 17 },
-  { name: 'Lampu Taman', room: 'Taman', kwh: '1,1', cost: 'Rp 1.589', pct: 13 },
-  { name: 'Lainnya', room: 'Campuran', kwh: '1,2', cost: 'Rp 1.733', pct: 14 },
-];
-
-const hasLive = computed(() => live.value?.source === 'db' && Number(live.value?.totalKwh) > 0);
-
 const current = computed(() => {
-  if (hasLive.value) {
-    const d = live.value;
-    const bars = Array.isArray(d.bars) && d.bars.length ? d.bars.map((h) => Math.max(4, Number(h) || 0)) : design[period.value].bars;
-    const unit = period.value === 'day' ? 'jam' : 'hari';
-    return {
-      label: design[period.value].label,
-      total: d.totalKwhLabel || String(d.totalKwh ?? 0),
-      cost: `Est. ${d.totalCost || '—'}`,
-      delta: 'Live',
-      up: false,
-      bars,
-      nowIdx: period.value === 'day' ? new Date().getHours() : bars.length - 1,
-      axis: design[period.value].axis,
-      s1: String(d.totalKwhLabel || d.totalKwh || 0),
-      s2: '0',
-      s3l: `Rata-rata/${unit}`,
-      s3: '—',
-    };
-  }
-  return design[period.value];
+  const d = live.value || {};
+  const meta = labels[period.value];
+  const bars = Array.isArray(d.bars) && d.bars.length ? d.bars.map((h) => Number(h) || 0) : [];
+  const total = Number(d.totalKwh) || 0;
+  const avg = bars.length ? (total / bars.length).toFixed(2) : '0';
+  return {
+    label: meta.label,
+    total: d.totalKwhLabel || total.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+    cost: d.totalCost ? `Est. ${d.totalCost}` : 'Belum ada data',
+    bars: bars.length ? bars : Array(period.value === 'day' ? 24 : period.value === 'week' ? 7 : 30).fill(0),
+    nowIdx: period.value === 'day' ? new Date().getHours() : Math.max(0, bars.length - 1),
+    axis: meta.axis,
+    s3l: `Rata-rata/${meta.unit}`,
+    s3: avg,
+  };
 });
 
 const usageRows = computed(() => {
-  if (hasLive.value && live.value.devices?.length) {
-    return live.value.devices.map((r) => ({
-      name: r.name || r.devId,
-      room: r.room || r.nodeId,
-      kwh: r.kwh,
-      cost: r.cost,
-      pct: r.pct || 0,
-    }));
-  }
-  return designRows;
+  const devs = live.value?.devices || [];
+  return devs.map((r) => ({
+    name: r.name || r.devId || 'Perangkat',
+    room: r.room || r.nodeId || '',
+    kwh: r.kwh || '0',
+    cost: r.cost || '',
+    pct: r.pct || 0,
+  }));
 });
 
 async function load() {
   try {
     live.value = await api.usage(period.value);
   } catch {
-    live.value = null;
+    live.value = { source: 'error', totalKwh: 0, bars: [], devices: [] };
   }
 }
 
