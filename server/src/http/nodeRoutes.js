@@ -28,10 +28,19 @@ const configBody = z
     schedules: z.array(scheduleItem).min(1).max(8).optional(),
     hold: z.number().int().min(5).max(3600).optional(),
     watt: z.number().min(0.1).max(5000).optional(),
+    brightness: z.number().int().min(0).max(100).optional(),
+    fadeMs: z.number().int().min(0).max(10000).optional(),
   })
-  .refine((b) => b.sched || b.schedules || b.hold !== undefined || b.watt !== undefined, {
-    message: 'isi minimal schedules, sched, hold, atau watt',
-  });
+  .refine(
+    (b) =>
+      b.sched ||
+      b.schedules ||
+      b.hold !== undefined ||
+      b.watt !== undefined ||
+      b.brightness !== undefined ||
+      b.fadeMs !== undefined,
+    { message: 'isi minimal schedules, sched, hold, watt, brightness, atau fadeMs' },
+  );
 
 export function registerNodeRoutes(app, { registry, bridge, config }) {
   const authGuard = createAuthGuard(config);
