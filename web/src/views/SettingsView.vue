@@ -37,43 +37,36 @@
     <div class="sec"><h2>Perangkat</h2><span>{{ devices.length }}</span></div>
     <div v-if="!devices.length" class="empty">Belum ada perangkat. Nyalakan ESP agar muncul otomatis.</div>
     <div v-else class="s-card glass">
-      <button
-        v-for="d in devices"
-        :key="d.key"
-        class="s-dev"
-        type="button"
-        @click="$router.push(`/devices/${d.nodeId}`)"
-      >
+      <div v-for="d in devices" :key="d.key" class="s-dev">
         <div class="dev-ic" :class="d.online ? 'on' : 'offline'" aria-hidden="true">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>
         </div>
-        <div class="nm">
+        <div class="nm" style="flex:1" @click="$router.push(`/devices/${d.nodeId}`)">
           <h3>{{ d.name }}</h3>
           <p>{{ d.room }}</p>
         </div>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-      </button>
+        <button class="icon-btn glass" type="button" style="width:36px;height:36px" aria-label="Ubah nama" @click.stop="openRenameDevice(d)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        </button>
+      </div>
     </div>
 
     <div class="sec"><h2>Node (ESP32)</h2><span>{{ nodesList.length }}</span></div>
     <div v-if="!nodesList.length" class="empty">Belum ada node. Upload firmware dengan NODE_ID baru.</div>
     <div v-else class="s-card glass">
-      <button
-        v-for="n in nodesList"
-        :key="n.id"
-        class="s-dev"
-        type="button"
-        @click="$router.push(`/devices/${n.id}`)"
-      >
+      <div v-for="n in nodesList" :key="n.id" class="s-dev">
         <div class="dev-ic" :class="n.online ? 'on' : 'offline'" aria-hidden="true">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="7" width="14" height="10" rx="2"/><path d="M9 17v2"/><path d="M15 17v2"/><path d="M9 12h6"/></svg>
         </div>
-        <div class="nm">
-          <h3>{{ n.name || n.id }}</h3>
+        <div class="nm" style="flex:1" @click="$router.push(`/devices/${n.id}`)">
+          <h3>{{ n.name }}</h3>
           <p>{{ n.online ? 'Online' : 'Offline' }}{{ n.fw ? ` · fw ${n.fw}` : '' }}</p>
         </div>
+        <button class="icon-btn glass" type="button" style="width:36px;height:36px" aria-label="Ubah nama" @click.stop="openRenameNode(n)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        </button>
         <span class="pill" :class="n.online ? 'green' : 'red'"><i></i>{{ n.online ? 'Online' : 'Offline' }}</span>
-      </button>
+      </div>
     </div>
 
     <div class="sec"><h2>Lainnya</h2></div>
@@ -102,6 +95,11 @@
         <label>Target (kWh)</label>
         <div class="field-box glass"><input v-model.number="draft" type="number" inputmode="numeric" /></div>
       </div>
+      <div v-else-if="sheetType === 'rename-node' || sheetType === 'rename-device'" class="field">
+        <label>Nama tampilan</label>
+        <div class="field-box glass"><input v-model="draftName" type="text" maxlength="64" placeholder="Contoh: Lampu Taman" /></div>
+        <p style="margin:6px 0 0;font-size:12px;color:var(--color-fg-muted)">ID teknis di ESP tidak berubah.</p>
+      </div>
       <template #actions>
         <button class="btn-primary" type="button" :disabled="busy" @click="saveSheet">{{ busy ? 'Menyimpan…' : 'Simpan' }}</button>
         <button class="btn-glass glass" type="button" @click="sheetOpen = false">Batal</button>
@@ -125,6 +123,8 @@ const router = useRouter();
 const tarif = ref(1444.7);
 const targetKwh = ref(300);
 const busy = ref(false);
+const draftName = ref('');
+const renameTarget = ref(null);
 
 const devices = computed(() => {
   const out = [];
@@ -134,8 +134,9 @@ const devices = computed(() => {
       out.push({
         key: `${n.id}:${d.id}`,
         nodeId: n.id,
-        name: d.id === 'lampu' ? n.id : `${n.id}/${d.id}`,
-        room: n.id,
+        devId: d.id,
+        name: d.name || d.id,
+        room: n.name || n.id,
         online: Boolean(n.online),
       });
     }
@@ -146,7 +147,7 @@ const devices = computed(() => {
 const nodesList = computed(() =>
   nodes.list.map((n) => ({
     id: n.id,
-    name: n.id,
+    name: n.name || n.id,
     online: Boolean(n.online),
     fw: n.fw,
   })),
@@ -176,13 +177,44 @@ function openSheet(type) {
   sheetOpen.value = true;
 }
 
+function openRenameNode(n) {
+  sheetType.value = 'rename-node';
+  sheetTitle.value = 'Ubah nama node';
+  sheetSub.value = `ID: ${n.id}`;
+  draftName.value = n.name || n.id;
+  renameTarget.value = { type: 'node', id: n.id };
+  sheetOpen.value = true;
+}
+
+function openRenameDevice(d) {
+  sheetType.value = 'rename-device';
+  sheetTitle.value = 'Ubah nama perangkat';
+  sheetSub.value = `ID: ${d.devId}`;
+  draftName.value = d.name || d.devId;
+  renameTarget.value = { type: 'device', nodeId: d.nodeId, devId: d.devId };
+  sheetOpen.value = true;
+}
+
 async function saveSheet() {
   busy.value = true;
   try {
-    if (sheetType.value === 'tarif') tarif.value = Number(draft.value) || tarif.value;
-    else if (sheetType.value === 'target') targetKwh.value = Number(draft.value) || targetKwh.value;
-    await api.saveSettings({ tariffPerKwh: tarif.value, monthlyTargetKwh: targetKwh.value });
-    await session.refreshSettings();
+    if (sheetType.value === 'tarif') {
+      tarif.value = Number(draft.value) || tarif.value;
+      await api.saveSettings({ tariffPerKwh: tarif.value, monthlyTargetKwh: targetKwh.value });
+      await session.refreshSettings();
+    } else if (sheetType.value === 'target') {
+      targetKwh.value = Number(draft.value) || targetKwh.value;
+      await api.saveSettings({ tariffPerKwh: tarif.value, monthlyTargetKwh: targetKwh.value });
+      await session.refreshSettings();
+    } else if (sheetType.value === 'rename-node' && renameTarget.value) {
+      const name = draftName.value.trim();
+      if (!name) return;
+      await nodes.renameNode(renameTarget.value.id, name);
+    } else if (sheetType.value === 'rename-device' && renameTarget.value) {
+      const name = draftName.value.trim();
+      if (!name) return;
+      await nodes.renameDevice(renameTarget.value.nodeId, renameTarget.value.devId, name);
+    }
     sheetOpen.value = false;
   } catch (e) {
     alert(e.message || 'Gagal menyimpan');
