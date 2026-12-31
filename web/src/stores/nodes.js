@@ -62,6 +62,23 @@ export const useNodesStore = defineStore('nodes', () => {
     return res;
   }
 
+  async function renameNode(nodeId, name) {
+    const res = await api.renameNode(nodeId, name);
+    const n = list.value.find((x) => x.id === nodeId);
+    if (n) n.name = name;
+    return res;
+  }
+
+  async function renameDevice(nodeId, devId, name) {
+    const res = await api.renameDevice(nodeId, devId, name);
+    const n = list.value.find((x) => x.id === nodeId);
+    if (n && Array.isArray(n.devs)) {
+      const d = n.devs.find((x) => x.id === devId);
+      if (d) d.name = name;
+    }
+    return res;
+  }
+
   return {
     list,
     loading,
@@ -74,5 +91,7 @@ export const useNodesStore = defineStore('nodes', () => {
     toggleDevice,
     setLocalOn,
     saveConfig,
+    renameNode,
+    renameDevice,
   };
 });
