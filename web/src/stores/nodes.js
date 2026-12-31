@@ -15,7 +15,16 @@ export const useNodesStore = defineStore('nodes', () => {
     error.value = null;
     try {
       const data = await api.nodes();
-      list.value = data.nodes || [];
+      const incoming = data.nodes || [];
+      // Keep previous config if API omits it (e.g. brief race after restart)
+      const prevById = new Map(list.value.map((n) => [n.id, n]));
+      list.value = incoming.map((n) => {
+        const prev = prevById.get(n.id);
+        if ((!n.config || !Object.keys(n.config).length) && prev?.config) {
+          return { ...n, config: prev.config };
+        }
+        return n;
+      });
       lastFetch.value = Date.now();
     } catch (e) {
       error.value = e.message;
@@ -57,8 +66,11 @@ export const useNodesStore = defineStore('nodes', () => {
   async function saveConfig(nodeId, body) {
     const res = await api.config(nodeId, body);
     const n = list.value.find((x) => x.id === nodeId);
-    if (n) n.config = { ...(n.config || {}), ...body };
-    setTimeout(() => fetchAll(), 800);
+    if (n) {
+      n.config = res?.config ? { ...res.config } : { ...(n.config || {}), ...body };
+    }
+    // small delay then refresh; fetchAll preserves config if API briefly omits it
+    setTimeout(() => fetchAll(), 600);
     return res;
   }
 
