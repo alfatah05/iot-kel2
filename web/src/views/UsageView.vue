@@ -98,6 +98,13 @@ const periods = [
 ];
 const live = ref(null);
 
+function fmtKwh(n) {
+  const v = Number(n) || 0;
+  const abs = Math.abs(v);
+  const digits = abs > 0 && abs < 0.01 ? 4 : abs < 1 ? 3 : 2;
+  return v.toLocaleString('id-ID', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
 const labels = {
   day: { label: 'Total hari ini', axis: ['00', '06', '12', '18', '24'], unit: 'jam' },
   week: { label: 'Total 7 hari', axis: ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'], unit: 'hari' },
@@ -109,16 +116,16 @@ const current = computed(() => {
   const meta = labels[period.value];
   const bars = Array.isArray(d.bars) && d.bars.length ? d.bars.map((h) => Number(h) || 0) : [];
   const total = Number(d.totalKwh) || 0;
-  const avg = bars.length ? (total / bars.length).toFixed(2) : '0';
+  const avg = bars.length ? total / bars.length : 0;
   return {
     label: meta.label,
-    total: d.totalKwhLabel || total.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+    total: d.totalKwhLabel || fmtKwh(total),
     cost: d.totalCost ? `Est. ${d.totalCost}` : 'Belum ada data',
     bars: bars.length ? bars : Array(period.value === 'day' ? 24 : period.value === 'week' ? 7 : 30).fill(0),
     nowIdx: period.value === 'day' ? new Date().getHours() : Math.max(0, bars.length - 1),
     axis: meta.axis,
     s3l: `Rata-rata/${meta.unit}`,
-    s3: avg,
+    s3: fmtKwh(avg),
   };
 });
 
@@ -127,7 +134,7 @@ const usageRows = computed(() => {
   return devs.map((r) => ({
     name: r.name || r.devId || 'Perangkat',
     room: r.room || r.nodeId || '',
-    kwh: r.kwh || '0',
+    kwh: r.kwh || '0,000',
     cost: r.cost || '',
     pct: r.pct || 0,
   }));
