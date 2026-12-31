@@ -5,9 +5,12 @@
         <button class="icon-btn glass" type="button" aria-label="Kembali" @click="$router.back()">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>
         </button>
-        <div class="who-text"><small>{{ nodeId }}</small><strong>{{ device.name }}</strong></div>
+        <div class="who-text"><small>{{ nodeId }}</small><strong>{{ displayName }}</strong></div>
       </div>
       <div class="header-actions">
+        <button class="icon-btn glass" type="button" aria-label="Ubah nama" @click="openRename">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        </button>
         <button class="icon-btn glass" type="button" aria-label="Refresh" @click="refresh">
           <svg :class="{ 'refresh-spin': refreshing }" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
         </button>
@@ -127,8 +130,12 @@
         <div class="field"><label>Mulai</label><div class="field-box glass"><input v-model="draftOn" type="time" /></div></div>
         <div class="field"><label>Selesai</label><div class="field-box glass"><input v-model="draftOff" type="time" /></div></div>
       </template>
+      <template v-else-if="sheetType === 'rename'">
+        <div class="field"><label>Nama tampilan</label><div class="field-box glass"><input v-model="draftName" type="text" maxlength="64" /></div></div>
+        <p style="margin:0;font-size:12px;color:var(--color-fg-muted)">ID teknis di ESP tetap {{ nodeId }}.</p>
+      </template>
       <template #actions>
-        <button class="btn-primary" type="button" @click="applySheet">OK</button>
+        <button class="btn-primary" type="button" :disabled="busy" @click="applySheet">{{ sheetType === 'rename' ? (busy ? 'Menyimpan…' : 'Simpan') : 'OK' }}</button>
         <button class="btn-glass glass" type="button" @click="sheetOpen = false">Batal</button>
       </template>
     </BottomSheet>
@@ -164,16 +171,19 @@ const sheetSub = ref('');
 const draftNum = ref(0);
 const draftOn = ref('18:00');
 const draftOff = ref('06:00');
+const draftName = ref('');
 
 const nodeId = computed(() => String(route.params.nodeId || ''));
 const liveNode = computed(() => nodes.list.find((x) => x.id === nodeId.value));
+
+const displayName = computed(() => liveNode.value?.name || nodeId.value || 'Perangkat');
 
 const device = computed(() => {
   const n = liveNode.value;
   if (n) {
     const d = n.devs?.[0] || { on: false };
     return {
-      name: n.id,
+      name: d.name || n.name || n.id,
       on: Boolean(d.on),
       online: Boolean(n.online),
       mode: n.mode || 'auto',
@@ -255,12 +265,31 @@ function removeSched(i) { if (schedules.value.length > 1) schedules.value.splice
 function openWatt() { sheetType.value = 'watt'; sheetTitle.value = 'Daya perangkat'; sheetSub.value = 'Untuk estimasi kWh'; draftNum.value = ratedWatt.value; sheetOpen.value = true; }
 function openHold() { sheetType.value = 'hold'; sheetTitle.value = 'Tahan gerakan'; sheetSub.value = 'Detik setelah PIR'; draftNum.value = holdS.value; sheetOpen.value = true; }
 function editSchedule(i) { editIdx.value = i; sheetType.value = 'sched'; sheetTitle.value = `Jadwal ${i + 1}`; sheetSub.value = 'Waktu WIB'; draftOn.value = schedules.value[i].on; draftOff.value = schedules.value[i].off; sheetOpen.value = true; }
-function applySheet() {
+function openRename() {
+  sheetType.value = 'rename';
+  sheetTitle.value = 'Ubah nama';
+  sheetSub.value = 'Nama tampilan di web';
+  draftName.value = displayName.value;
+  sheetOpen.value = true;
+}
+async function applySheet() {
   if (sheetType.value === 'watt') ratedWatt.value = Math.max(0.1, Number(draftNum.value) || 12);
   else if (sheetType.value === 'hold') holdS.value = Math.min(3600, Math.max(5, Number(draftNum.value) || 60));
   else if (sheetType.value === 'sched') {
     schedules.value[editIdx.value].on = draftOn.value || '18:00';
     schedules.value[editIdx.value].off = draftOff.value || '06:00';
+  } else if (sheetType.value === 'rename') {
+    const name = draftName.value.trim();
+    if (!name) return;
+    busy.value = true;
+    try {
+      await nodes.renameNode(nodeId.value, name);
+      if (device.value.devId) await nodes.renameDevice(nodeId.value, device.value.devId, name);
+    } catch (e) {
+      msg.value = e.message || 'Gagal rename';
+    } finally {
+      busy.value = false;
+    }
   }
   sheetOpen.value = false;
 }
