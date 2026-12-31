@@ -98,11 +98,12 @@
           <div class="dev-ic" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>
           </div>
-          <div class="switch" @click.stop>
+          <div class="switch" :class="{ on: d.on }" @click.stop>
             <button
               class="track"
               type="button"
               role="switch"
+              :class="{ on: d.on }"
               :aria-checked="d.on"
               :disabled="!d.online || busyMap[d.key]"
               @click="onToggle(d)"
