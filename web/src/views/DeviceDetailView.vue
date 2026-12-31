@@ -31,11 +31,11 @@
       <div class="stats">
         <div class="stat"><span>Daya</span><b>{{ ratedWatt }} <small>W</small></b></div>
         <div class="stat"><span>Mode</span><b>{{ bypass ? 'Bypass' : 'Auto' }}</b></div>
-        <div class="stat"><span>Gerak</span><b>{{ device.motion ? 'Ya' : 'Tidak' }}</b></div>
+        <div class="stat"><span>Intensitas</span><b>{{ brightness }}%</b></div>
       </div>
       <div class="stats" style="margin-top:10px">
         <div class="stat"><span>Waktu nyala</span><b>{{ onTimeLabel }}</b></div>
-        <div class="stat"><span>Est. sesi</span><b>{{ sessionKwh }} <small>kWh</small></b></div>
+        <div class="stat"><span>Fade</span><b>{{ fadeMs === 0 ? 'Langsung' : fadeMs + ' ms' }}</b></div>
       </div>
     </section>
 
@@ -48,11 +48,39 @@
         </div>
       </div>
       <p style="margin:0 16px 12px;font-size:12px;color:var(--color-fg-muted)">
-        Aktif = abaikan PIR & jadwal; relay mengikuti toggle (nyala/mati terus).
+        Aktif = abaikan PIR & jadwal; lampu mengikuti toggle.
         Nonaktif = otomatis (jadwal + gerakan).
       </p>
       <button class="s-row" type="button" :disabled="!device.online || busy" @click="setOn(true)"><span class="s-label">Paksa nyala</span><span class="s-value">ON</span></button>
       <button class="s-row" type="button" :disabled="!device.online || busy" @click="setOn(false)"><span class="s-label">Paksa mati</span><span class="s-value">OFF</span></button>
+    </div>
+
+    <div class="sec"><h2>Intensitas cahaya</h2></div>
+    <div class="s-card glass" style="padding:14px 16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <span>Kecerahan</span>
+        <strong>{{ brightness }}%</strong>
+      </div>
+      <input type="range" min="0" max="100" v-model.number="brightness" style="width:100%" />
+      <p style="margin:8px 0 0;font-size:12px;color:var(--color-fg-muted)">0% = mati, 100% = terang penuh</p>
+    </div>
+
+    <div class="sec"><h2>Efek fade</h2></div>
+    <div class="s-card glass">
+      <div class="s-row">
+        <span class="s-label">Fade nyala/mati</span>
+        <div class="switch">
+          <button class="track" type="button" role="switch" :aria-checked="fadeEnabled" @click="fadeEnabled = !fadeEnabled"><i></i></button>
+        </div>
+      </div>
+      <div v-if="fadeEnabled" class="s-row" style="flex-direction:column;align-items:stretch;gap:6px">
+        <span class="s-label">Durasi fade</span>
+        <input type="range" min="100" max="5000" step="100" v-model.number="fadeMs" style="width:100%" />
+        <span style="text-align:right;font-size:13px">{{ fadeMs }} ms</span>
+      </div>
+      <p style="margin:0 16px 12px;font-size:12px;color:var(--color-fg-muted)">
+        Off = nyala/mati langsung. On = perlahan sesuai durasi.
+      </p>
     </div>
 
     <div class="sec"><h2>Estimasi listrik</h2></div>
@@ -124,6 +152,9 @@ const msg = ref('');
 const bypass = ref(false);
 const ratedWatt = ref(12);
 const holdS = ref(60);
+const brightness = ref(100);
+const fadeMs = ref(800);
+const fadeEnabled = ref(true);
 const schedules = ref([{ id: 's1', on: '18:00', off: '06:00', enabled: true }]);
 const editIdx = ref(0);
 const sheetOpen = ref(false);
@@ -150,9 +181,10 @@ const device = computed(() => {
       fw: n.fw || '—',
       devId: d.id || 'lampu',
       onS: Number(d.on_s || d.onS || 0),
+      bri: Number(d.bri || 0),
     };
   }
-  return { name: nodeId.value || 'Perangkat', on: false, online: false, mode: 'auto', motion: false, fw: '—', devId: 'lampu', onS: 0 };
+  return { name: nodeId.value || 'Perangkat', on: false, online: false, mode: 'auto', motion: false, fw: '—', devId: 'lampu', onS: 0, bri: 0 };
 });
 
 const onTimeLabel = computed(() => {
@@ -162,17 +194,17 @@ const onTimeLabel = computed(() => {
   return h > 0 ? `${h}j ${m}m` : `${m} mnt`;
 });
 
-const sessionKwh = computed(() => {
-  const kwh = ((device.value.onS || 0) * ratedWatt.value) / 3600000;
-  return kwh.toLocaleString('id-ID', { maximumFractionDigits: 3 });
-});
-
 watch(liveNode, (n) => {
   if (!n) return;
   bypass.value = n.mode === 'manual';
   const cfg = n.config || {};
   if (typeof cfg.hold === 'number') holdS.value = cfg.hold;
   if (typeof cfg.watt === 'number') ratedWatt.value = cfg.watt;
+  if (typeof cfg.brightness === 'number') brightness.value = cfg.brightness;
+  if (typeof cfg.fadeMs === 'number') {
+    fadeMs.value = cfg.fadeMs;
+    fadeEnabled.value = cfg.fadeMs > 0;
+  }
   if (Array.isArray(cfg.schedules) && cfg.schedules.length) {
     schedules.value = cfg.schedules.map((s, i) => ({
       id: s.id || `s${i + 1}`,
@@ -239,6 +271,8 @@ async function saveConfig() {
     await nodes.saveConfig(nodeId.value, {
       hold: holdS.value,
       watt: ratedWatt.value,
+      brightness: Math.min(100, Math.max(0, Number(brightness.value) || 0)),
+      fadeMs: fadeEnabled.value ? Math.min(10000, Math.max(0, Number(fadeMs.value) || 0)) : 0,
       schedules: schedules.value.map((s) => ({ id: s.id, on: s.on, off: s.off, enabled: Boolean(s.enabled) })),
     });
     msg.value = 'Config terkirim ke node';
