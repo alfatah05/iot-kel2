@@ -26,8 +26,8 @@
         <div class="dev-ic" style="width:56px;height:56px" aria-hidden="true">
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>
         </div>
-        <div class="switch" style="margin-left:auto">
-          <button class="track" type="button" role="switch" :aria-checked="device.on" :disabled="!device.online || busy" @click="toggle"><i></i></button>
+        <div class="switch" style="margin-left:auto" :class="{ on: device.on }">
+          <button class="track" type="button" role="switch" :class="{ on: device.on }" :aria-checked="device.on" :disabled="!device.online || busy" @click="toggle"><i></i></button>
         </div>
       </div>
       <div class="hr"></div>
@@ -46,8 +46,8 @@
     <div class="s-card glass">
       <div class="s-row">
         <span class="s-label">Bypass sensor</span>
-        <div class="switch">
-          <button class="track" type="button" role="switch" :aria-checked="bypass" :disabled="!device.online || busy" @click="toggleBypass"><i></i></button>
+        <div class="switch" :class="{ on: bypass }">
+          <button class="track" type="button" role="switch" :class="{ on: bypass }" :aria-checked="bypass" :disabled="!device.online || busy" @click="toggleBypass"><i></i></button>
         </div>
       </div>
       <p style="margin:0 16px 12px;font-size:12px;color:var(--color-fg-muted)">
@@ -72,8 +72,8 @@
     <div class="s-card glass">
       <div class="s-row">
         <span class="s-label">Fade nyala/mati</span>
-        <div class="switch">
-          <button class="track" type="button" role="switch" :aria-checked="fadeEnabled" @click="fadeEnabled = !fadeEnabled"><i></i></button>
+        <div class="switch" :class="{ on: fadeEnabled }">
+          <button class="track" type="button" role="switch" :class="{ on: fadeEnabled }" :aria-checked="fadeEnabled" @click="fadeEnabled = !fadeEnabled"><i></i></button>
         </div>
       </div>
       <div v-if="fadeEnabled" class="s-row" style="flex-direction:column;align-items:stretch;gap:6px">
@@ -107,8 +107,8 @@
         <button type="button" class="s-label" style="background:none;border:0;color:inherit;padding:0;text-align:left;flex:1" @click="editSchedule(i)">
           Jadwal {{ i + 1 }} · {{ s.on }}–{{ s.off }}
         </button>
-        <div class="switch">
-          <button class="track" type="button" role="switch" :aria-checked="s.enabled" @click="toggleSched(i)"><i></i></button>
+        <div class="switch" :class="{ on: s.enabled }">
+          <button class="track" type="button" role="switch" :class="{ on: s.enabled }" :aria-checked="s.enabled" @click="toggleSched(i)"><i></i></button>
         </div>
         <button v-if="schedules.length > 1" type="button" class="icon-btn glass" style="width:36px;height:36px" aria-label="Hapus" @click="removeSched(i)">×</button>
       </div>
