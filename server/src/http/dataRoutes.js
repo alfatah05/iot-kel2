@@ -4,10 +4,14 @@ import { createAuthGuard } from './authPlugin.js';
 const TARIFF = Number(process.env.DEFAULT_TARIFF_PER_KWH || 1444.7);
 const TZ = Number(process.env.TZ_OFFSET_MINUTES || 420) * 60;
 
+/** 12 W · 5 menit ≈ 0,001 kWh — butuh 3–4 desimal agar terasa realtime */
 function fmtKwh(n) {
-  return (Math.round(n * 100) / 100).toLocaleString('id-ID', {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 2,
+  const v = Number(n) || 0;
+  const abs = Math.abs(v);
+  const digits = abs > 0 && abs < 0.01 ? 4 : abs < 1 ? 3 : 2;
+  return v.toLocaleString('id-ID', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
   });
 }
 function fmtRp(kwh) {
@@ -59,7 +63,7 @@ export function registerDataRoutes(app, { config }) {
           source: 'memory',
           period,
           totalKwh: 0,
-          totalKwhLabel: '0,0',
+          totalKwhLabel: '0,000',
           totalCost: fmtRp(0),
           bars: [],
           devices: [],
