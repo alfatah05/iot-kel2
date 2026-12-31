@@ -7,3 +7,9 @@ import './styles/base.css';
 import './styles/components.css';
 
 createApp(App).use(createPinia()).use(router).mount('#app');
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
