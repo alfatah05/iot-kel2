@@ -8,7 +8,7 @@
         <div class="who-text"><small>{{ nodeId }}</small><strong>Pengaturan</strong></div>
       </div>
       <div class="header-actions">
-        <button class="icon-btn glass" type="button" aria-label="Ubah nama" @click="openRename">
+        <button class="icon-btn glass" type="button" aria-label="Ubah nama perangkat" @click="openRename">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
         </button>
         <button class="icon-btn glass" type="button" aria-label="Refresh" @click="refresh">
@@ -28,7 +28,7 @@
         </div>
         <div style="flex:1;min-width:0">
           <strong style="display:block;font-size:18px;font-weight:700;letter-spacing:-0.02em;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ displayName }}</strong>
-          <span style="display:block;margin-top:2px;font-size:12px;color:var(--color-fg-muted)">{{ device.online ? (bypass ? 'Mode bypass' : 'Mode otomatis') : 'Tidak terhubung' }}</span>
+          <span style="display:block;margin-top:2px;font-size:12px;color:var(--color-fg-muted)">{{ device.online ? (bypass ? 'Mode bypass' : 'Mode otomatis') : 'Tidak terhubung' }} · node {{ nodeId }}</span>
         </div>
         <div class="switch" style="margin-left:auto;flex-shrink:0" :class="{ on: device.on }">
           <button class="track" type="button" role="switch" :class="{ on: device.on }" :aria-checked="device.on" :disabled="!device.online || busy" @click="toggle"><i></i></button>
@@ -123,8 +123,8 @@
         <div class="field"><label>Selesai</label><div class="field-box glass"><input v-model="draftOff" type="time" /></div></div>
       </template>
       <template v-else-if="sheetType === 'rename'">
-        <div class="field"><label>Nama tampilan</label><div class="field-box glass"><input v-model="draftName" type="text" maxlength="64" /></div></div>
-        <p style="margin:0;font-size:12px;color:var(--color-fg-muted)">ID teknis di ESP tetap {{ nodeId }}.</p>
+        <div class="field"><label>Nama perangkat</label><div class="field-box glass"><input v-model="draftName" type="text" maxlength="64" placeholder="Contoh: Lampu teras" /></div></div>
+        <p style="margin:0;font-size:12px;color:var(--color-fg-muted)">Hanya nama perangkat. Nama node ({{ nodeId }}) tidak berubah.</p>
       </template>
       <template #actions>
         <button class="btn-primary" type="button" :disabled="busy" @click="applySheet">{{ sheetType === 'rename' ? (busy ? 'Menyimpan…' : 'Simpan') : 'OK' }}</button>
@@ -169,14 +169,22 @@ const draftName = ref('');
 const nodeId = computed(() => String(route.params.nodeId || ''));
 const liveNode = computed(() => nodes.list.find((x) => x.id === nodeId.value));
 
-const displayName = computed(() => liveNode.value?.name || nodeId.value || 'Perangkat');
+/** Nama yang ditampilkan = nama perangkat, bukan nama node */
+const displayName = computed(() => {
+  const n = liveNode.value;
+  if (!n) return nodeId.value || 'Perangkat';
+  const d = n.devs?.[0];
+  if (d?.name && d.name !== d.id) return d.name;
+  if (d?.id) return d.id;
+  return n.name && n.name !== n.id ? n.name : n.id;
+});
 
 const device = computed(() => {
   const n = liveNode.value;
   if (n) {
     const d = n.devs?.[0] || { on: false };
     return {
-      name: d.name || n.name || n.id,
+      name: (d.name && d.name !== d.id ? d.name : null) || d.id || 'lampu',
       on: Boolean(d.on),
       online: Boolean(n.online),
       mode: n.mode || 'auto',
@@ -224,7 +232,6 @@ function applyConfigFromNode(n) {
   }
 }
 
-// Hanya hydrate dari server saat belum dirty (agar edit lokal tidak tertimpa polling)
 watch(
   liveNode,
   (n) => {
@@ -304,9 +311,9 @@ function editSchedule(i) {
 }
 function openRename() {
   sheetType.value = 'rename';
-  sheetTitle.value = 'Ubah nama';
-  sheetSub.value = 'Nama tampilan di web';
-  draftName.value = displayName.value;
+  sheetTitle.value = 'Ubah nama perangkat';
+  sheetSub.value = `ID perangkat: ${device.value.devId}`;
+  draftName.value = displayName.value === device.value.devId ? '' : displayName.value;
   sheetOpen.value = true;
 }
 async function applySheet() {
@@ -329,8 +336,8 @@ async function applySheet() {
     if (!name) return;
     busy.value = true;
     try {
-      await nodes.renameNode(nodeId.value, name);
-      if (device.value.devId) await nodes.renameDevice(nodeId.value, device.value.devId, name);
+      // Hanya rename perangkat — jangan ikut rename node
+      await nodes.renameDevice(nodeId.value, device.value.devId || 'lampu', name);
     } catch (e) {
       msg.value = e.message || 'Gagal rename';
     } finally {
