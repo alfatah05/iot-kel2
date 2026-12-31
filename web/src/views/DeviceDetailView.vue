@@ -5,7 +5,7 @@
         <button class="icon-btn glass" type="button" aria-label="Kembali" @click="$router.back()">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>
         </button>
-        <div class="who-text"><small>{{ nodeId }}</small><strong>{{ displayName }}</strong></div>
+        <div class="who-text"><small>{{ nodeId }}</small><strong>Pengaturan</strong></div>
       </div>
       <div class="header-actions">
         <button class="icon-btn glass" type="button" aria-label="Ubah nama" @click="openRename">
@@ -22,11 +22,15 @@
         <span class="label">Status</span>
         <span class="pill" :class="device.online ? (device.on ? 'green' : 'gray') : 'red'"><i></i>{{ device.online ? (device.on ? 'Nyala' : 'Mati') : 'Offline' }}</span>
       </div>
-      <div class="row" style="margin-top:18px;align-items:center">
-        <div class="dev-ic" style="width:56px;height:56px" aria-hidden="true">
+      <div class="row" style="margin-top:18px;align-items:center;gap:12px">
+        <div class="dev-ic" style="width:56px;height:56px;flex-shrink:0" aria-hidden="true">
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>
         </div>
-        <div class="switch" style="margin-left:auto" :class="{ on: device.on }">
+        <div style="flex:1;min-width:0">
+          <strong style="display:block;font-size:18px;font-weight:700;letter-spacing:-0.02em;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ displayName }}</strong>
+          <span style="display:block;margin-top:2px;font-size:12px;color:var(--color-fg-muted)">{{ device.online ? (bypass ? 'Mode bypass' : 'Mode otomatis') : 'Tidak terhubung' }}</span>
+        </div>
+        <div class="switch" style="margin-left:auto;flex-shrink:0" :class="{ on: device.on }">
           <button class="track" type="button" role="switch" :class="{ on: device.on }" :aria-checked="device.on" :disabled="!device.online || busy" @click="toggle"><i></i></button>
         </div>
       </div>
