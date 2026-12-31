@@ -37,15 +37,23 @@
     <div class="sec"><h2>Perangkat</h2><span>{{ devices.length }}</span></div>
     <div v-if="!devices.length" class="empty">Belum ada perangkat. Nyalakan ESP agar muncul otomatis.</div>
     <div v-else class="s-card glass">
-      <div v-for="d in devices" :key="d.key" class="s-dev">
+      <div
+        v-for="d in devices"
+        :key="d.key"
+        class="s-dev"
+        role="button"
+        tabindex="0"
+        @click="$router.push(`/devices/${d.nodeId}`)"
+        @keydown.enter.prevent="$router.push(`/devices/${d.nodeId}`)"
+      >
         <div class="dev-ic" :class="d.online ? 'on' : 'offline'" aria-hidden="true">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>
         </div>
-        <div class="nm" style="flex:1" @click="$router.push(`/devices/${d.nodeId}`)">
+        <div class="nm" style="flex:1;min-width:0">
           <h3>{{ d.name }}</h3>
-          <p>{{ d.room }}</p>
+          <p>Node {{ d.nodeLabel }} · {{ d.devId }}</p>
         </div>
-        <button class="icon-btn glass" type="button" style="width:36px;height:36px" aria-label="Ubah nama" @click.stop="openRenameDevice(d)">
+        <button class="icon-btn glass" type="button" style="width:36px;height:36px;flex-shrink:0" aria-label="Ubah nama perangkat" @click.stop="openRenameDevice(d)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
         </button>
       </div>
@@ -58,14 +66,14 @@
         <div class="dev-ic" :class="n.online ? 'on' : 'offline'" aria-hidden="true">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="7" width="14" height="10" rx="2"/><path d="M9 17v2"/><path d="M15 17v2"/><path d="M9 12h6"/></svg>
         </div>
-        <div class="nm" style="flex:1" @click="$router.push(`/devices/${n.id}`)">
+        <div class="nm" style="flex:1;min-width:0">
           <h3>{{ n.name }}</h3>
-          <p>{{ n.online ? 'Online' : 'Offline' }}{{ n.fw ? ` · fw ${n.fw}` : '' }}</p>
+          <p>ID {{ n.id }}{{ n.fw ? ` · fw ${n.fw}` : '' }}</p>
         </div>
-        <button class="icon-btn glass" type="button" style="width:36px;height:36px" aria-label="Ubah nama" @click.stop="openRenameNode(n)">
+        <span class="pill" :class="n.online ? 'green' : 'red'" style="flex-shrink:0"><i></i>{{ n.online ? 'Online' : 'Offline' }}</span>
+        <button class="icon-btn glass" type="button" style="width:36px;height:36px;flex-shrink:0" aria-label="Ubah nama node" @click.stop="openRenameNode(n)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
         </button>
-        <span class="pill" :class="n.online ? 'green' : 'red'"><i></i>{{ n.online ? 'Online' : 'Offline' }}</span>
       </div>
     </div>
 
@@ -97,8 +105,10 @@
       </div>
       <div v-else-if="sheetType === 'rename-node' || sheetType === 'rename-device'" class="field">
         <label>Nama tampilan</label>
-        <div class="field-box glass"><input v-model="draftName" type="text" maxlength="64" placeholder="Contoh: Lampu Taman" /></div>
-        <p style="margin:6px 0 0;font-size:12px;color:var(--color-fg-muted)">ID teknis di ESP tidak berubah.</p>
+        <div class="field-box glass"><input v-model="draftName" type="text" maxlength="64" :placeholder="sheetType === 'rename-node' ? 'Contoh: ESP Taman' : 'Contoh: Lampu teras'" /></div>
+        <p style="margin:6px 0 0;font-size:12px;color:var(--color-fg-muted)">
+          {{ sheetType === 'rename-node' ? 'Hanya nama node (ESP). Perangkat di dalamnya tidak berubah.' : 'Hanya nama perangkat. Nama node tetap.' }}
+        </p>
       </div>
       <template #actions>
         <button class="btn-primary" type="button" :disabled="busy" @click="saveSheet">{{ busy ? 'Menyimpan…' : 'Simpan' }}</button>
@@ -129,14 +139,20 @@ const renameTarget = ref(null);
 const devices = computed(() => {
   const out = [];
   for (const n of nodes.list) {
+    const nodeLabel = n.name && n.name !== n.id ? n.name : n.id;
     const devs = n.devs?.length ? n.devs : [{ id: 'lampu', on: false }];
     for (const d of devs) {
+      // Nama perangkat: prefer display name perangkat, jangan pakai nama node
+      const deviceName =
+        (d.name && d.name !== d.id ? d.name : null) ||
+        d.id ||
+        'Perangkat';
       out.push({
         key: `${n.id}:${d.id}`,
         nodeId: n.id,
         devId: d.id,
-        name: d.name || d.id,
-        room: n.name || n.id,
+        name: deviceName,
+        nodeLabel,
         online: Boolean(n.online),
       });
     }
@@ -147,7 +163,8 @@ const devices = computed(() => {
 const nodesList = computed(() =>
   nodes.list.map((n) => ({
     id: n.id,
-    name: n.name || n.id,
+    // Nama node: prefer display name node; jangan ambil dari device
+    name: n.name && n.name !== n.id ? n.name : n.id,
     online: Boolean(n.online),
     fw: n.fw,
   })),
@@ -180,8 +197,8 @@ function openSheet(type) {
 function openRenameNode(n) {
   sheetType.value = 'rename-node';
   sheetTitle.value = 'Ubah nama node';
-  sheetSub.value = `ID: ${n.id}`;
-  draftName.value = n.name || n.id;
+  sheetSub.value = `ID teknis: ${n.id}`;
+  draftName.value = n.name && n.name !== n.id ? n.name : '';
   renameTarget.value = { type: 'node', id: n.id };
   sheetOpen.value = true;
 }
@@ -189,8 +206,8 @@ function openRenameNode(n) {
 function openRenameDevice(d) {
   sheetType.value = 'rename-device';
   sheetTitle.value = 'Ubah nama perangkat';
-  sheetSub.value = `ID: ${d.devId}`;
-  draftName.value = d.name || d.devId;
+  sheetSub.value = `Node ${d.nodeId} · ID ${d.devId}`;
+  draftName.value = d.name && d.name !== d.devId ? d.name : '';
   renameTarget.value = { type: 'device', nodeId: d.nodeId, devId: d.devId };
   sheetOpen.value = true;
 }
@@ -229,6 +246,7 @@ function logout() {
 }
 
 onMounted(async () => {
+  await nodes.fetchAll();
   await session.refreshSettings();
   if (session.settings) {
     tarif.value = session.settings.tariffPerKwh || tarif.value;
