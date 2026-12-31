@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { createAuthGuard } from './authPlugin.js';
+import { query, isDbAvailable } from '../db/pool.js';
 
 const PROTOCOL_VERSION = 2;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -42,18 +43,79 @@ const configBody = z
     { message: 'isi minimal schedules, sched, hold, watt, brightness, atau fadeMs' },
   );
 
+const nameBody = z.object({
+  name: z.string().trim().min(1).max(64),
+});
+
+async function loadNamesIntoRegistry(registry) {
+  if (!isDbAvailable()) return;
+  const nodes = (await query('SELECT id, name FROM nodes')) || [];
+  for (const r of nodes) {
+    if (r.name && r.name !== r.id) registry.setDisplayName(r.id, r.name);
+  }
+  const devs = (await query('SELECT node_id, device_id, name FROM devices')) || [];
+  for (const r of devs) {
+    if (r.name && r.name !== r.device_id) registry.setDeviceName(r.node_id, r.device_id, r.name);
+  }
+}
+
 export function registerNodeRoutes(app, { registry, bridge, config }) {
   const authGuard = createAuthGuard(config);
 
   app.register(async (api) => {
     api.addHook('onRequest', authGuard);
 
-    api.get('/api/nodes', async () => ({ ok: true, nodes: registry.list() }));
+    api.get('/api/nodes', async () => {
+      await loadNamesIntoRegistry(registry);
+      return { ok: true, nodes: registry.list() };
+    });
 
     api.get('/api/nodes/:id', async (req, reply) => {
+      await loadNamesIntoRegistry(registry);
       const snap = registry.snapshot(req.params.id);
       if (!snap) return reply.code(404).send({ ok: false, err: 'node_not_found' });
       return { ok: true, node: snap };
+    });
+
+    api.put('/api/nodes/:id/name', async (req, reply) => {
+      const nodeId = req.params.id;
+      if (!registry.has(nodeId)) registry.ensure(nodeId);
+      const parsed = nameBody.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({ ok: false, err: 'invalid_body', detail: parsed.error.flatten() });
+      }
+      const name = parsed.data.name;
+      registry.setDisplayName(nodeId, name);
+      if (isDbAvailable()) {
+        await query(
+          `INSERT INTO nodes (id, name, last_seen_at, last_status, updated_at)
+           VALUES (?, ?, ?, 'offline', ?)
+           ON DUPLICATE KEY UPDATE name = VALUES(name), updated_at = VALUES(updated_at)`,
+          [nodeId, name, Math.floor(Date.now() / 1000), Math.floor(Date.now() / 1000)],
+        );
+      }
+      return { ok: true, id: nodeId, name };
+    });
+
+    api.put('/api/nodes/:id/devices/:devId/name', async (req, reply) => {
+      const nodeId = req.params.id;
+      const devId = req.params.devId;
+      if (!registry.has(nodeId)) registry.ensure(nodeId);
+      const parsed = nameBody.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({ ok: false, err: 'invalid_body', detail: parsed.error.flatten() });
+      }
+      const name = parsed.data.name;
+      registry.setDeviceName(nodeId, devId, name);
+      if (isDbAvailable()) {
+        await query(
+          `INSERT INTO devices (node_id, device_id, name, device_type, load_kind)
+           VALUES (?, ?, ?, 'lamp', 'load')
+           ON DUPLICATE KEY UPDATE name = VALUES(name)`,
+          [nodeId, devId, name],
+        );
+      }
+      return { ok: true, nodeId, deviceId: devId, name };
     });
 
     api.post('/api/nodes/:id/cmd', async (req, reply) => {
