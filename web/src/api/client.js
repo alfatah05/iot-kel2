@@ -69,6 +69,13 @@ export const api = {
   node: (id) => request(`/api/nodes/${encodeURIComponent(id)}`),
   cmd: (id, body) => request(`/api/nodes/${encodeURIComponent(id)}/cmd`, { method: 'POST', body }),
   config: (id, body) => request(`/api/nodes/${encodeURIComponent(id)}/config`, { method: 'PUT', body }),
+  renameNode: (id, name) =>
+    request(`/api/nodes/${encodeURIComponent(id)}/name`, { method: 'PUT', body: { name } }),
+  renameDevice: (nodeId, devId, name) =>
+    request(`/api/nodes/${encodeURIComponent(nodeId)}/devices/${encodeURIComponent(devId)}/name`, {
+      method: 'PUT',
+      body: { name },
+    }),
   usage: (period = 'day') => request(`/api/usage?period=${encodeURIComponent(period)}`),
   activity: (limit = 50) => request(`/api/activity?limit=${limit}`),
 };
