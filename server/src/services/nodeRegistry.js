@@ -1,7 +1,6 @@
 /**
  * State in-memory per node (ESP32). Node didaftarkan otomatis saat pertama kali
  * mengirim pesan, jadi menambah ESP baru tidak perlu mengubah kode server.
- * Belum ke database (Stage berikutnya).
  */
 const NODE_ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const MAX_NODES = 200;
@@ -25,14 +24,16 @@ export function createNodeRegistry({
       if (nodes.size >= MAX_NODES) return null;
       n = {
         id: nodeId,
+        displayName: null, // nama tampilan (bisa diubah di web)
         lastSeenAt: 0,
-        status: null, // 'online' | 'offline' | null (belum ada kabar dari LWT)
+        status: null,
         fw: null,
         mode: null,
         rssi: null,
         devs: [],
+        deviceNames: {}, // deviceId -> displayName
         config: null,
-        cmds: new Map(), // id -> {id, dev, action, on, sentAt, state, ...}
+        cmds: new Map(),
       };
       nodes.set(nodeId, n);
     }
@@ -54,7 +55,6 @@ export function createNodeRegistry({
   return {
     ensure,
 
-    /** Telemetri masuk (payload sudah disanitasi oleh topics.js). */
     touch(nodeId, payload) {
       const n = ensure(nodeId);
       if (!n) return null;
@@ -62,11 +62,15 @@ export function createNodeRegistry({
       if (payload.fw) n.fw = payload.fw;
       if (payload.mode) n.mode = payload.mode;
       if (typeof payload.rssi === 'number') n.rssi = payload.rssi;
-      if (Array.isArray(payload.devs)) n.devs = payload.devs;
+      if (Array.isArray(payload.devs)) {
+        n.devs = payload.devs.map((d) => ({
+          ...d,
+          name: n.deviceNames[d.id] || d.id,
+        }));
+      }
       return n;
     },
 
-    /** Dari topik status (retained + Last Will). */
     setStatus(nodeId, status) {
       const n = ensure(nodeId);
       if (!n) return null;
@@ -75,7 +79,25 @@ export function createNodeRegistry({
       return n;
     },
 
-    /** Catat perintah yang baru dipublish, menunggu ack. */
+    setDisplayName(nodeId, name) {
+      const n = ensure(nodeId);
+      if (!n) return null;
+      n.displayName = name || null;
+      return n;
+    },
+
+    setDeviceName(nodeId, deviceId, name) {
+      const n = ensure(nodeId);
+      if (!n || !deviceId) return null;
+      if (name) n.deviceNames[deviceId] = name;
+      else delete n.deviceNames[deviceId];
+      // update existing devs
+      n.devs = (n.devs || []).map((d) =>
+        d.id === deviceId ? { ...d, name: name || d.id } : d,
+      );
+      return n;
+    },
+
     trackCmd(nodeId, cmd) {
       const n = ensure(nodeId);
       if (!n) return null;
@@ -102,7 +124,6 @@ export function createNodeRegistry({
       return c;
     },
 
-    /** Konfigurasi (jadwal dsb.) — sumbernya topik config yang retained di broker. */
     setConfig(nodeId, cfg) {
       const n = ensure(nodeId);
       if (!n) return null;
@@ -129,14 +150,19 @@ export function createNodeRegistry({
     snapshot(nodeId) {
       const n = nodes.get(nodeId);
       if (!n) return null;
+      const devs = (n.devs || []).map((d) => ({
+        ...d,
+        name: n.deviceNames[d.id] || d.name || d.id,
+      }));
       return {
         id: n.id,
+        name: n.displayName || n.id,
         online: isOnline(nodeId),
         lastSeenAt: n.lastSeenAt,
         fw: n.fw,
         mode: n.mode,
         rssi: n.rssi,
-        devs: n.devs,
+        devs,
         config: n.config,
         cmds: [...n.cmds.values()].map((c) => ({
           id: c.id,
