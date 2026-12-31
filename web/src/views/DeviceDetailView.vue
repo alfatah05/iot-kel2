@@ -54,40 +54,28 @@
           <button class="track" type="button" role="switch" :class="{ on: bypass }" :aria-checked="bypass" :disabled="!device.online || busy" @click="toggleBypass"><i></i></button>
         </div>
       </div>
-      <p style="margin:0 16px 12px;font-size:12px;color:var(--color-fg-muted)">
-        Aktif = abaikan PIR & jadwal; lampu mengikuti toggle.
-        Nonaktif = otomatis (jadwal + gerakan).
-      </p>
-      <button class="s-row" type="button" :disabled="!device.online || busy" @click="setOn(true)"><span class="s-label">Paksa nyala</span><span class="s-value">ON</span></button>
-      <button class="s-row" type="button" :disabled="!device.online || busy" @click="setOn(false)"><span class="s-label">Paksa mati</span><span class="s-value">OFF</span></button>
     </div>
 
-    <div class="sec"><h2>Intensitas cahaya</h2></div>
+    <div class="sec"><h2>Cahaya</h2></div>
     <div class="s-card glass" style="padding:14px 16px">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
         <span>Kecerahan</span>
         <strong>{{ brightness }}%</strong>
       </div>
-      <input type="range" min="0" max="100" v-model.number="brightness" style="width:100%" />
-      <p style="margin:8px 0 0;font-size:12px;color:var(--color-fg-muted)">0% = mati, 100% = terang penuh</p>
-    </div>
-
-    <div class="sec"><h2>Efek fade</h2></div>
-    <div class="s-card glass">
-      <div class="s-row">
+      <input type="range" min="0" max="100" v-model.number="brightness" @input="markDirty" style="width:100%" />
+      <div class="s-row" style="padding:14px 0 0;min-height:auto">
         <span class="s-label">Fade nyala/mati</span>
         <div class="switch" :class="{ on: fadeEnabled }">
-          <button class="track" type="button" role="switch" :class="{ on: fadeEnabled }" :aria-checked="fadeEnabled" @click="fadeEnabled = !fadeEnabled"><i></i></button>
+          <button class="track" type="button" role="switch" :class="{ on: fadeEnabled }" :aria-checked="fadeEnabled" @click="fadeEnabled = !fadeEnabled; markDirty()"><i></i></button>
         </div>
       </div>
-      <div v-if="fadeEnabled" class="s-row" style="flex-direction:column;align-items:stretch;gap:6px">
-        <span class="s-label">Durasi fade</span>
-        <input type="range" min="100" max="5000" step="100" v-model.number="fadeMs" style="width:100%" />
-        <span style="text-align:right;font-size:13px">{{ fadeMs }} ms</span>
+      <div v-if="fadeEnabled" style="margin-top:8px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+          <span class="s-label">Durasi fade</span>
+          <span style="font-size:13px">{{ fadeMs }} ms</span>
+        </div>
+        <input type="range" min="100" max="5000" step="100" v-model.number="fadeMs" @input="markDirty" style="width:100%" />
       </div>
-      <p style="margin:0 16px 12px;font-size:12px;color:var(--color-fg-muted)">
-        Off = nyala/mati langsung. On = perlahan sesuai durasi.
-      </p>
     </div>
 
     <div class="sec"><h2>Estimasi listrik</h2></div>
@@ -160,6 +148,7 @@ const nodes = useNodesStore();
 const busy = ref(false);
 const refreshing = ref(false);
 const msg = ref('');
+const dirty = ref(false);
 const bypass = ref(false);
 const ratedWatt = ref(12);
 const holdS = ref(60);
@@ -208,7 +197,11 @@ const onTimeLabel = computed(() => {
   return h > 0 ? `${h}j ${m}m` : `${m} mnt`;
 });
 
-watch(liveNode, (n) => {
+function markDirty() {
+  dirty.value = true;
+}
+
+function applyConfigFromNode(n) {
   if (!n) return;
   bypass.value = n.mode === 'manual';
   const cfg = n.config || {};
@@ -216,7 +209,7 @@ watch(liveNode, (n) => {
   if (typeof cfg.watt === 'number') ratedWatt.value = cfg.watt;
   if (typeof cfg.brightness === 'number') brightness.value = cfg.brightness;
   if (typeof cfg.fadeMs === 'number') {
-    fadeMs.value = cfg.fadeMs;
+    fadeMs.value = cfg.fadeMs > 0 ? cfg.fadeMs : 800;
     fadeEnabled.value = cfg.fadeMs > 0;
   }
   if (Array.isArray(cfg.schedules) && cfg.schedules.length) {
@@ -229,14 +222,34 @@ watch(liveNode, (n) => {
   } else if (cfg.sched?.on && cfg.sched?.off) {
     schedules.value = [{ id: 's1', on: cfg.sched.on, off: cfg.sched.off, enabled: true }];
   }
-}, { immediate: true, deep: true });
+}
+
+// Hanya hydrate dari server saat belum dirty (agar edit lokal tidak tertimpa polling)
+watch(
+  liveNode,
+  (n) => {
+    if (!n) return;
+    if (dirty.value) {
+      bypass.value = n.mode === 'manual';
+      return;
+    }
+    applyConfigFromNode(n);
+  },
+  { immediate: true, deep: true },
+);
 
 onMounted(() => { nodes.fetchAll(); });
 
 async function refresh() {
   refreshing.value = true;
-  try { await session.refreshHealth(); await nodes.fetchAll(); }
-  finally { setTimeout(() => { refreshing.value = false; }, 400); }
+  dirty.value = false;
+  try {
+    await session.refreshHealth();
+    await nodes.fetchAll();
+    applyConfigFromNode(liveNode.value);
+  } finally {
+    setTimeout(() => { refreshing.value = false; }, 400);
+  }
 }
 async function toggle() { await setOn(!device.value.on); }
 async function setOn(on) {
@@ -260,15 +273,35 @@ async function toggleBypass() {
   } catch (e) { msg.value = e.message || 'Gagal'; }
   finally { busy.value = false; }
 }
-function toggleSched(i) { schedules.value[i].enabled = !schedules.value[i].enabled; }
+function toggleSched(i) {
+  schedules.value[i].enabled = !schedules.value[i].enabled;
+  markDirty();
+}
 function addSched() {
   if (schedules.value.length >= 6) return;
-  schedules.value.push({ id: `s${Date.now().toString(36)}`, on: '18:00', off: '22:00', enabled: true });
+  schedules.value = [
+    ...schedules.value,
+    { id: `s${Date.now().toString(36)}`, on: '18:00', off: '22:00', enabled: true },
+  ];
+  markDirty();
+  msg.value = 'Jadwal ditambah — tekan Simpan ke node';
 }
-function removeSched(i) { if (schedules.value.length > 1) schedules.value.splice(i, 1); }
+function removeSched(i) {
+  if (schedules.value.length <= 1) return;
+  schedules.value = schedules.value.filter((_, idx) => idx !== i);
+  markDirty();
+}
 function openWatt() { sheetType.value = 'watt'; sheetTitle.value = 'Daya perangkat'; sheetSub.value = 'Untuk estimasi kWh'; draftNum.value = ratedWatt.value; sheetOpen.value = true; }
 function openHold() { sheetType.value = 'hold'; sheetTitle.value = 'Tahan gerakan'; sheetSub.value = 'Detik setelah PIR'; draftNum.value = holdS.value; sheetOpen.value = true; }
-function editSchedule(i) { editIdx.value = i; sheetType.value = 'sched'; sheetTitle.value = `Jadwal ${i + 1}`; sheetSub.value = 'Waktu WIB'; draftOn.value = schedules.value[i].on; draftOff.value = schedules.value[i].off; sheetOpen.value = true; }
+function editSchedule(i) {
+  editIdx.value = i;
+  sheetType.value = 'sched';
+  sheetTitle.value = `Jadwal ${i + 1}`;
+  sheetSub.value = 'Waktu WIB';
+  draftOn.value = schedules.value[i].on;
+  draftOff.value = schedules.value[i].off;
+  sheetOpen.value = true;
+}
 function openRename() {
   sheetType.value = 'rename';
   sheetTitle.value = 'Ubah nama';
@@ -277,11 +310,20 @@ function openRename() {
   sheetOpen.value = true;
 }
 async function applySheet() {
-  if (sheetType.value === 'watt') ratedWatt.value = Math.max(0.1, Number(draftNum.value) || 12);
-  else if (sheetType.value === 'hold') holdS.value = Math.min(3600, Math.max(5, Number(draftNum.value) || 60));
-  else if (sheetType.value === 'sched') {
-    schedules.value[editIdx.value].on = draftOn.value || '18:00';
-    schedules.value[editIdx.value].off = draftOff.value || '06:00';
+  if (sheetType.value === 'watt') {
+    ratedWatt.value = Math.max(0.1, Number(draftNum.value) || 12);
+    markDirty();
+  } else if (sheetType.value === 'hold') {
+    holdS.value = Math.min(3600, Math.max(5, Number(draftNum.value) || 60));
+    markDirty();
+  } else if (sheetType.value === 'sched') {
+    const next = schedules.value.map((s, i) =>
+      i === editIdx.value
+        ? { ...s, on: draftOn.value || '18:00', off: draftOff.value || '06:00' }
+        : s,
+    );
+    schedules.value = next;
+    markDirty();
   } else if (sheetType.value === 'rename') {
     const name = draftName.value.trim();
     if (!name) return;
@@ -300,17 +342,27 @@ async function applySheet() {
 async function saveConfig() {
   if (!device.value.online) { msg.value = 'Node offline'; return; }
   busy.value = true; msg.value = '';
+  const payload = {
+    hold: holdS.value,
+    watt: ratedWatt.value,
+    brightness: Math.min(100, Math.max(0, Number(brightness.value) || 0)),
+    fadeMs: fadeEnabled.value ? Math.min(10000, Math.max(0, Number(fadeMs.value) || 0)) : 0,
+    schedules: schedules.value.map((s) => ({
+      id: s.id,
+      on: s.on,
+      off: s.off,
+      enabled: Boolean(s.enabled),
+    })),
+  };
   try {
-    await nodes.saveConfig(nodeId.value, {
-      hold: holdS.value,
-      watt: ratedWatt.value,
-      brightness: Math.min(100, Math.max(0, Number(brightness.value) || 0)),
-      fadeMs: fadeEnabled.value ? Math.min(10000, Math.max(0, Number(fadeMs.value) || 0)) : 0,
-      schedules: schedules.value.map((s) => ({ id: s.id, on: s.on, off: s.off, enabled: Boolean(s.enabled) })),
-    });
-    msg.value = 'Config terkirim ke node';
-    await nodes.fetchAll();
-  } catch (e) { msg.value = e.message || 'Gagal simpan'; }
-  finally { busy.value = false; }
+    const res = await nodes.saveConfig(nodeId.value, payload);
+    dirty.value = false;
+    if (res?.config) applyConfigFromNode({ ...liveNode.value, config: res.config, mode: liveNode.value?.mode });
+    msg.value = 'Config tersimpan ke node';
+  } catch (e) {
+    msg.value = e.message || 'Gagal simpan';
+  } finally {
+    busy.value = false;
+  }
 }
 </script>
