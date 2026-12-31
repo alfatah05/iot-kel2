@@ -1,7 +1,8 @@
 /*
- * iot-kel2 ESP32-C3 — FW 0.4.0
- * Multi-jadwal, bypass (manual), watt, on-time tracking
- * SAFE_MODE=1: Serial only, relay tidak di-drive
+ * iot-kel2 ESP32-C3 — FW 0.5.0
+ * Multi-jadwal, bypass, dimming (TRIAC + opto), fade, PIR
+ * SAFE_MODE=1: semua output hanya Serial (pakai data real dari app)
+ * SAFE_MODE=0: hardware aktif (opto trigger TRIAC + baca H11AA1)
  * Butuh file root_ca.h di folder yang sama.
  */
 #include <WiFi.h>
@@ -16,7 +17,7 @@ const char* WIFI_SSID = "OXXY HOME";
 const char* WIFI_PASS = "Pemalang";
 const char* NODE_ID = "lampu1";
 const char* DEV_ID = "lampu";
-const char* FW_VERSION = "0.4.0";
+const char* FW_VERSION = "0.5.0";
 const char* MQTT_HOST = "dewa.nbil.my.id";
 const int MQTT_PORT = 8883;
 const char* MQTT_USER = "iotadmin";
@@ -27,9 +28,12 @@ const char* MQTT_PASS = "12345678";
 #define SIMULATE_MOTION_MS 0
 #define MAX_SCHEDULES 6
 
-const int PIN_RELAY = 4;
-const int PIN_PIR = 5;
-const bool RELAY_ACTIVE_LOW = false;
+// Pin hardware (sesuaikan dengan board kamu)
+const int PIN_OPTO = 4;       // trigger optocoupler → gate TRIAC
+const int PIN_ZC = 6;         // output H11AA1 (zero-cross feedback)
+const int PIN_PIR = 5;        // PIR sensor
+const bool OPTO_ACTIVE_HIGH = true;
+
 const char* MQTT_BASE = "iot";
 const uint32_t TELEMETRY_MS = 15000;
 const int TZ_OFFSET_S = 7 * 3600;
@@ -39,6 +43,15 @@ Schedule schedules[MAX_SCHEDULES];
 uint8_t scheduleCount = 1;
 uint16_t holdS = 60;
 float ratedWatt = 12.0f;
+
+// Dimming
+uint8_t targetBrightness = 100;   // 0-100 %
+uint8_t currentBrightness = 0;
+uint16_t fadeMs = 0;              // 0 = langsung, >0 = durasi fade
+bool fading = false;
+uint32_t fadeStartMs = 0;
+uint8_t fadeFrom = 0;
+uint8_t fadeTo = 0;
 
 WiFiClientSecure tlsClient;
 PubSubClient mqtt(tlsClient);
@@ -78,7 +91,7 @@ bool inAnySchedule() {
     any = true;
     if (windowMatch(schedules[i].onMin, schedules[i].offMin, n)) return true;
   }
-  return !any; // no enabled schedule => allow PIR all day
+  return !any;
 }
 bool motionActive() {
   return everMotion && (millis() - lastMotionMs) < (uint32_t)holdS * 1000UL;
@@ -97,15 +110,66 @@ uint32_t currentOnMs() {
   if (onTimerActive) t += (millis() - onSinceMs);
   return t;
 }
-void applyRelay(bool on) {
-  trackOnTime(on);
+
+// Hardware: set brightness 0-100. SAFE_MODE hanya Serial.
+void hwSetBrightness(uint8_t pct) {
+  if (pct > 100) pct = 100;
 #if SAFE_MODE
-  Serial.printf("[SAFE] relay would be %s\n", on ? "ON" : "OFF");
+  Serial.printf("[SAFE] brightness=%u%% fade=%ums (opto GPIO%d, zc GPIO%d)\n",
+                pct, fadeMs, PIN_OPTO, PIN_ZC);
 #else
-  digitalWrite(PIN_RELAY, (on != RELAY_ACTIVE_LOW) ? HIGH : LOW);
-  Serial.printf("relay %s\n", on ? "ON" : "OFF");
+  // Phase-control sederhana: duty via delay setelah zero-cross (skeleton)
+  // Untuk produksi, ganti dengan interrupt zero-cross + timer.
+  if (pct == 0) {
+    digitalWrite(PIN_OPTO, OPTO_ACTIVE_HIGH ? LOW : HIGH);
+  } else if (pct >= 100) {
+    digitalWrite(PIN_OPTO, OPTO_ACTIVE_HIGH ? HIGH : LOW);
+  } else {
+    // Placeholder phase angle: semakin kecil pct, semakin lama delay setelah ZC
+    // (implementasi nyata butuh ISR pada PIN_ZC)
+    digitalWrite(PIN_OPTO, OPTO_ACTIVE_HIGH ? HIGH : LOW);
+  }
+  Serial.printf("hw brightness=%u%%\n", pct);
 #endif
 }
+
+void startFade(uint8_t to) {
+  if (fadeMs == 0 || to == currentBrightness) {
+    currentBrightness = to;
+    hwSetBrightness(to);
+    fading = false;
+    return;
+  }
+  fadeFrom = currentBrightness;
+  fadeTo = to;
+  fadeStartMs = millis();
+  fading = true;
+  Serial.printf("fade %u%% → %u%% in %ums\n", fadeFrom, fadeTo, fadeMs);
+}
+
+void updateFade() {
+  if (!fading) return;
+  uint32_t elapsed = millis() - fadeStartMs;
+  if (elapsed >= fadeMs) {
+    currentBrightness = fadeTo;
+    hwSetBrightness(currentBrightness);
+    fading = false;
+    return;
+  }
+  float t = (float)elapsed / (float)fadeMs;
+  uint8_t val = fadeFrom + (uint8_t)((fadeTo - fadeFrom) * t);
+  if (val != currentBrightness) {
+    currentBrightness = val;
+    hwSetBrightness(currentBrightness);
+  }
+}
+
+void applyLamp(bool on) {
+  trackOnTime(on);
+  uint8_t target = on ? targetBrightness : 0;
+  startFade(target);
+}
+
 bool jsonGetStr(const char* json, const char* key, char* out, size_t outLen) {
   char pat[48]; snprintf(pat, sizeof(pat), "\"%s\"", key);
   const char* p = strstr(json, pat); if (!p) return false;
@@ -154,14 +218,16 @@ void publishStatus(const char* s) {
 void publishTelemetry() {
   if (!mqtt.connected()) return;
   uint32_t onS = currentOnMs() / 1000UL;
-  char buf[360];
+  char buf[420];
   snprintf(buf, sizeof(buf),
     "{\"fw\":\"%s\",\"seq\":%lu,\"mode\":\"%s\",\"rssi\":%d,"
-    "\"devs\":[{\"id\":\"%s\",\"on\":%s,\"motion\":%s,\"w\":%.1f,\"on_s\":%lu}]}",
+    "\"devs\":[{\"id\":\"%s\",\"on\":%s,\"motion\":%s,\"w\":%.1f,\"on_s\":%lu,"
+    "\"bri\":%u,\"fade\":%u}]}",
     FW_VERSION, (unsigned long)(++seqNo), manualMode ? "manual" : "auto", (int)WiFi.RSSI(), DEV_ID,
-    lampOn ? "true" : "false", motionNow ? "true" : "false", ratedWatt, (unsigned long)onS);
+    lampOn ? "true" : "false", motionNow ? "true" : "false", ratedWatt, (unsigned long)onS,
+    currentBrightness, fadeMs);
   mqtt.publish(tTelemetry, buf, false);
-  Serial.printf(">> telem on=%d mode=%s on_s=%lu w=%.1f\n", lampOn, manualMode?"manual":"auto", (unsigned long)onS, ratedWatt);
+  Serial.printf(">> telem on=%d bri=%u fade=%u mode=%s\n", lampOn, currentBrightness, fadeMs, manualMode?"manual":"auto");
 }
 void publishAck(const char* id, bool ok, const char* err = nullptr) {
   if (!mqtt.connected() || !id || !id[0]) return;
@@ -184,7 +250,7 @@ void handleCmdJson(const char* json) {
   } else if (strcmp(action, "auto") == 0) { manualMode = false; }
   else { publishAck(id, false, "bad_cmd"); return; }
   bool want = desiredLamp();
-  if (want != lampOn) { lampOn = want; applyRelay(lampOn); }
+  if (want != lampOn) { lampOn = want; applyLamp(lampOn); }
   publishAck(id, true); dirty = true;
 }
 void parseSchedules(const char* json) {
@@ -231,6 +297,18 @@ void handleConfigJson(const char* json) {
   if (h >= 5 && h <= 3600) { holdS = (uint16_t)h; Serial.printf("config hold=%ds\n", holdS); }
   float w = jsonGetFloat(json, "watt", -1);
   if (w > 0 && w < 5000) { ratedWatt = w; Serial.printf("config watt=%.1f\n", ratedWatt); }
+
+  int bri = jsonGetInt(json, "brightness", -1);
+  if (bri >= 0 && bri <= 100) {
+    targetBrightness = (uint8_t)bri;
+    Serial.printf("config brightness=%u%%\n", targetBrightness);
+    if (lampOn) startFade(targetBrightness);
+  }
+  int fade = jsonGetInt(json, "fadeMs", -1);
+  if (fade >= 0 && fade <= 10000) {
+    fadeMs = (uint16_t)fade;
+    Serial.printf("config fade=%ums\n", fadeMs);
+  }
   dirty = true;
 }
 void onMessage(char* topic, byte* payload, unsigned int length) {
@@ -270,12 +348,15 @@ void connectMqtt() {
 }
 void setup() {
   Serial.begin(115200); delay(800);
-  Serial.println("iot-kel2 FW 0.4.0 multi-sched + bypass");
+  Serial.printf("\n=== iot-kel2 FW %s SAFE_MODE=%d ===\n", FW_VERSION, SAFE_MODE);
   defaultSchedules();
 #if !SAFE_MODE
-  pinMode(PIN_RELAY, OUTPUT);
+  pinMode(PIN_OPTO, OUTPUT);
+  pinMode(PIN_ZC, INPUT);
+  digitalWrite(PIN_OPTO, OPTO_ACTIVE_HIGH ? LOW : HIGH);
 #endif
-  pinMode(PIN_PIR, INPUT); applyRelay(false);
+  pinMode(PIN_PIR, INPUT);
+  applyLamp(false);
   snprintf(tTelemetry, sizeof(tTelemetry), "%s/%s/telemetry", MQTT_BASE, NODE_ID);
   snprintf(tStatus, sizeof(tStatus), "%s/%s/status", MQTT_BASE, NODE_ID);
   snprintf(tCmd, sizeof(tCmd), "%s/%s/cmd", MQTT_BASE, NODE_ID);
@@ -304,6 +385,9 @@ void loop() {
   if (!mqtt.connected()) {
     if (now - lastMqttTryMs > 5000) { lastMqttTryMs = now; connectMqtt(); }
   } else mqtt.loop();
+
+  updateFade();
+
 #if SIMULATE_MOTION_MS > 0
   if (now - lastSimMotionMs >= SIMULATE_MOTION_MS) {
     lastSimMotionMs = now; motionNow = true; lastMotionMs = now; everMotion = true;
@@ -313,7 +397,7 @@ void loop() {
   if (motionNow) { lastMotionMs = now; everMotion = true; }
 #endif
   bool want = desiredLamp();
-  if (want != lampOn) { lampOn = want; applyRelay(lampOn); dirty = true; }
+  if (want != lampOn) { lampOn = want; applyLamp(lampOn); dirty = true; }
   if (dirty || (now - lastTelemetryMs >= TELEMETRY_MS)) {
     publishTelemetry(); lastTelemetryMs = now; dirty = false;
   }
