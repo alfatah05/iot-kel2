@@ -146,6 +146,13 @@ const monthTarget = 300;
 const currentHour = new Date().getHours();
 const defaultBars = [12, 18, 15, 10, 8, 9, 14, 28, 42, 55, 60, 58, 52, 48, 50, 54, 62, 70, 68, 55, 40, 30, 22, 16];
 
+function fmtKwh(n) {
+  const v = Number(n) || 0;
+  const abs = Math.abs(v);
+  const digits = abs > 0 && abs < 0.01 ? 4 : abs < 1 ? 3 : 2;
+  return v.toLocaleString('id-ID', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
 const homes = computed(() => [
   { id: 'main', name: 'Rumah Utama', sub: `${nodes.onlineCount} online · ${nodes.list.length} node` },
 ]);
@@ -173,7 +180,7 @@ const hourBars = computed(() => {
 const todayKwh = computed(() => Number(usageDay.value?.totalKwh) || 0);
 const todayKwhLabel = computed(() => {
   if (usageDay.value?.totalKwhLabel) return usageDay.value.totalKwhLabel;
-  return todayKwh.value.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return fmtKwh(todayKwh.value);
 });
 const todaySub = computed(() => {
   if (usageDay.value?.totalCost && usageDay.value.source === 'db') return `Est. ${usageDay.value.totalCost}`;
@@ -186,7 +193,7 @@ const todaySub = computed(() => {
 const monthKwh = computed(() => Number(usageMonth.value?.totalKwh) || 0);
 const monthKwhLabel = computed(() => {
   if (usageMonth.value?.totalKwhLabel) return usageMonth.value.totalKwhLabel;
-  return Math.round(monthKwh.value).toLocaleString('id-ID');
+  return fmtKwh(monthKwh.value);
 });
 const monthPct = computed(() => Math.min(100, Math.round((monthKwh.value / monthTarget) * 100)));
 
