@@ -28,12 +28,14 @@
       >{{ f.label }}</button>
     </div>
 
+    <div v-if="!filteredGroups.length" class="empty">Belum ada aktivitas. Perintah dan status perangkat akan muncul di sini.</div>
+
     <template v-for="group in filteredGroups" :key="group.day">
       <div class="sec"><h2>{{ group.day }}</h2><span></span></div>
       <div class="ulist">
         <article v-for="(item, i) in group.items" :key="i" class="ucard glass">
           <div class="ucard-top">
-            <div class="dev-ic" :class="{ offline: item.kind === 'status', warn: item.kind === 'warn' }" aria-hidden="true">
+            <div class="dev-ic" :class="{ offline: item.kind === 'status' }" aria-hidden="true">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4"/><path d="M12 17v4"/><circle cx="12" cy="12" r="3"/></svg>
             </div>
             <div class="nm">
@@ -41,9 +43,6 @@
               <p>{{ item.sub }}</p>
             </div>
             <div class="val"><b>{{ item.time }}</b></div>
-          </div>
-          <div v-if="item.pill" class="dev-bot">
-            <span class="pill" :class="item.pillClass"><i></i>{{ item.pill }}</span>
           </div>
         </article>
       </div>
@@ -60,30 +59,9 @@ const filters = [
   { id: 'all', label: 'Semua' },
   { id: 'cmd', label: 'Perintah' },
   { id: 'status', label: 'Status' },
-  { id: 'warn', label: 'Peringatan' },
-];
-
-const designGroups = [
-  {
-    day: 'Hari ini',
-    items: [
-      { kind: 'cmd', title: 'Lampu Teras dimatikan', sub: 'oleh Kamu', time: '19:42', pill: null },
-      { kind: 'status', title: 'Kamera Teras offline', sub: 'Tidak merespons', time: '18:05', pill: 'Offline', pillClass: 'red' },
-      { kind: 'cmd', title: 'Lampu Dapur dinyalakan', sub: 'mode otomatis', time: '17:20', pill: null },
-      { kind: 'warn', title: 'Lampu Teras menyala lama', sub: 'Sudah 6 jam', time: '16:10', pill: 'Saran', pillClass: 'amber' },
-    ],
-  },
-  {
-    day: 'Kemarin',
-    items: [
-      { kind: 'cmd', title: 'Smart Plug TV dimatikan', sub: 'oleh Kamu', time: '23:05', pill: null },
-      { kind: 'status', title: 'node-kamar online', sub: 'Koneksi pulih', time: '08:12', pill: 'Online', pillClass: 'green' },
-    ],
-  },
 ];
 
 const liveItems = ref([]);
-const useLive = ref(false);
 
 function dayLabel(ts) {
   if (!ts) return 'Lainnya';
@@ -98,24 +76,20 @@ function dayLabel(ts) {
   return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', timeZone: 'Asia/Jakarta' });
 }
 
-const liveGroups = computed(() => {
+const groups = computed(() => {
   const map = new Map();
   for (const item of liveItems.value) {
     const day = dayLabel(item.ts);
     if (!map.has(day)) map.set(day, []);
     map.get(day).push({
       kind: item.kind || 'cmd',
-      title: item.title,
-      sub: item.sub,
+      title: item.title || item.event_kind || 'Aktivitas',
+      sub: item.sub || [item.nodeId, item.device_id].filter(Boolean).join(' · '),
       time: item.time || '',
-      pill: item.pill || null,
-      pillClass: item.pillClass || 'gray',
     });
   }
   return Array.from(map.entries()).map(([day, items]) => ({ day, items }));
 });
-
-const groups = computed(() => (useLive.value && liveGroups.value.length ? liveGroups.value : designGroups));
 
 const filteredGroups = computed(() => {
   if (filter.value === 'all') return groups.value;
@@ -126,14 +100,10 @@ const filteredGroups = computed(() => {
 
 async function load() {
   try {
-    const data = await api.activity(80);
-    const items = data.items || [];
-    if (items.length) {
-      liveItems.value = items;
-      useLive.value = true;
-    }
+    const data = await api.activity(100);
+    liveItems.value = data.items || [];
   } catch {
-    /* keep design */
+    liveItems.value = [];
   }
 }
 
