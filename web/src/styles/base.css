@@ -13,15 +13,7 @@ input {
 }
 input::placeholder { color: var(--color-fg-muted); }
 
-.glow { position: fixed; border-radius: var(--radius-pill); pointer-events: none; z-index: 0; }
-.glow.a {
-  top: -120px; right: -140px; width: 360px; height: 360px;
-  background: radial-gradient(circle, var(--glow-strong), transparent 68%);
-}
-.glow.b {
-  top: 55vh; left: -160px; width: 340px; height: 340px;
-  background: radial-gradient(circle, var(--glow-soft), transparent 68%);
-}
+.glow { display: none; }
 
 .app {
   position: relative; z-index: 1; max-width: var(--app-max-width); margin: 0 auto;
