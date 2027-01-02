@@ -1,20 +1,20 @@
 <template>
   <div class="glow a" aria-hidden="true"></div>
   <div class="glow b" aria-hidden="true"></div>
-  <header v-if="!hideNav" class="app-header">
-    <div class="who">
-      <div class="who-text"><strong>{{ pageTitle }}</strong></div>
-    </div>
-    <div class="header-actions">
-      <button class="icon-btn glass" type="button" aria-label="Notifikasi" @click="$router.push('/notifications')">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
-      </button>
-      <button class="icon-btn glass" type="button" aria-label="Profil" @click="$router.push('/profile')">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/></svg>
-      </button>
-    </div>
-  </header>
-  <div class="app" :class="{ 'no-nav-pad': hideNav, 'has-header': !hideNav }">
+  <div class="app" :class="{ 'no-nav-pad': hideNav }">
+    <header v-if="!hideNav" class="app-header">
+      <div class="who">
+        <div class="who-text"><strong>{{ pageTitle }}</strong></div>
+      </div>
+      <div class="header-actions">
+        <button class="icon-btn glass" type="button" aria-label="Notifikasi" @click="$router.push('/notifications')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+        </button>
+        <button class="icon-btn glass" type="button" aria-label="Profil" @click="$router.push('/profile')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/></svg>
+        </button>
+      </div>
+    </header>
     <RouterView v-slot="{ Component }">
       <Transition name="view" mode="out-in">
         <component :is="Component" :key="route.path" />
@@ -60,14 +60,11 @@ onUnmounted(() => { if (timer) clearInterval(timer); });
 
 <style>
 .app.no-nav-pad { padding-bottom: max(24px, env(safe-area-inset-bottom)); }
-.app.has-header { padding-top: calc(56px + env(safe-area-inset-top)); }
 .app-header {
-  position: fixed; top: 0; left: 50%; transform: translateX(-50%);
-  width: 100%; max-width: var(--app-max-width);
-  z-index: 8; background: #000;
   display: flex; align-items: center; justify-content: space-between;
-  padding: max(8px, env(safe-area-inset-top)) var(--app-gutter) 8px;
-  min-height: 48px; gap: 10px;
+  min-height: 44px; gap: 10px;
+  margin-bottom: 12px;
+  background: transparent;
 }
 .view > * { animation: rise 420ms cubic-bezier(.22,.61,.36,1) both; }
 .view > *:nth-child(1) { animation-delay: 0ms; }
