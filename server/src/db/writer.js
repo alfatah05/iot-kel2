@@ -2,9 +2,11 @@
  * Persist MQTT events ke MariaDB.
  */
 import { query, isDbAvailable } from './pool.js';
+import { createOnTimeTracker } from '../services/onTime.js';
+
+const trackOnTime = createOnTimeTracker(Number(process.env.OFFLINE_AFTER_S || 45));
 
 const lastSampleAt = new Map();
-const lastOn = new Map();
 const ratedWattCache = new Map();
 
 function now() {
@@ -58,14 +60,23 @@ export async function onStatus(nodeId, status) {
   const ts = now();
   try {
     await ensureNode(nodeId, null);
+    // status retained dikirim ulang saat server restart: catat hanya kalau berubah
+    const event = status === 'online' ? 'came_online' : 'went_offline';
+    const prev = await query(
+      `SELECT event_kind FROM activity_log
+       WHERE node_id = ? AND event_kind IN ('came_online', 'went_offline')
+       ORDER BY id DESC LIMIT 1`,
+      [nodeId],
+    );
     await query(
       `UPDATE nodes SET last_status = ?, last_seen_at = ?, updated_at = ? WHERE id = ?`,
       [status === 'online' ? 'online' : 'offline', ts, ts, nodeId],
     );
+    if (prev?.[0]?.event_kind === event) return;
     await query(
       `INSERT INTO activity_log (node_id, occurred_at, event_kind, actor, payload_json)
        VALUES (?, ?, ?, 'system', ?)`,
-      [nodeId, ts, status === 'online' ? 'came_online' : 'went_offline', JSON.stringify({ status })],
+      [nodeId, ts, event, JSON.stringify({ status })],
     );
   } catch (e) { logErr(`onStatus ${nodeId}`, e); }
 }
@@ -74,8 +85,16 @@ export async function onTelemetry(nodeId, payload) {
   if (!isDbAvailable()) return;
   const ts = now();
   try {
-    await ensureNode(nodeId, payload.fw);
     const devs = Array.isArray(payload.devs) ? payload.devs : [];
+    // dihitung sebelum await supaya urutan pesan tidak tertukar
+    const used = new Map();
+    for (const d of devs) {
+      if (!d?.id) continue;
+      const key = `${nodeId}:${d.id}`;
+      const w = typeof d.w === 'number' ? d.w : typeof d.watt === 'number' ? d.watt : ratedWattCache.get(key) ?? 12;
+      used.set(d.id, trackOnTime(key, ts, Boolean(d.on), w));
+    }
+    await ensureNode(nodeId, payload.fw);
 
     for (const d of devs) {
       if (!d?.id) continue;
@@ -85,32 +104,9 @@ export async function onTelemetry(nodeId, payload) {
 
       const key = `${nodeId}:${deviceId}`;
       const isOn = Boolean(d.on);
-      const prev = lastOn.get(key);
 
-      if (prev !== undefined && prev !== isOn) {
-        await query(
-          `INSERT INTO activity_log (node_id, device_id, occurred_at, event_kind, actor, payload_json)
-           VALUES (?, ?, ?, ?, 'device', ?)`,
-          [nodeId, deviceId, ts, isOn ? 'turned_on' : 'turned_off', JSON.stringify({ mode: payload.mode })],
-        );
-      }
-      lastOn.set(key, isOn);
-
-      const last = lastSampleAt.get(key) || 0;
-      if (ts - last < 60) continue;
-      lastSampleAt.set(key, ts);
-
-      const watt = reportedW ?? ratedWattCache.get(key) ?? (isOn ? 12 : 0);
-
-      await query(
-        `INSERT IGNORE INTO telemetry_samples
-           (node_id, device_id, sampled_at, watt, volt, amp, is_on)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [nodeId, deviceId, ts, isOn ? watt : 0, d.v ?? null, d.a ?? null, isOn ? 1 : 0],
-      );
-
-      const onSec = isOn ? 60 : 0;
-      const kwh = (onSec * (isOn ? watt : 0)) / 3_600_000;
+      const watt = reportedW ?? ratedWattCache.get(key) ?? 12;
+      const { onSec, kwh, watt: usedW } = used.get(deviceId);
       const hs = hourStart(ts);
       await query(
         `INSERT INTO telemetry_hourly
@@ -122,7 +118,17 @@ export async function onTelemetry(nodeId, payload) {
            sample_count = sample_count + 1,
            max_watt = GREATEST(max_watt, VALUES(max_watt)),
            on_seconds = on_seconds + VALUES(on_seconds)`,
-        [nodeId, deviceId, hs, kwh, isOn ? watt : 0, isOn ? watt : 0, onSec],
+        [nodeId, deviceId, hs, kwh, usedW, usedW, onSec],
+      );
+
+      // sampel mentah cukup 1x per menit
+      if (ts - (lastSampleAt.get(key) || 0) < 60) continue;
+      lastSampleAt.set(key, ts);
+      await query(
+        `INSERT IGNORE INTO telemetry_samples
+           (node_id, device_id, sampled_at, watt, volt, amp, is_on)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [nodeId, deviceId, ts, isOn ? watt : 0, d.v ?? null, d.a ?? null, isOn ? 1 : 0],
       );
     }
   } catch (e) { logErr(`onTelemetry ${nodeId}`, e); }
@@ -152,11 +158,18 @@ export async function onCmdEvent(nodeId, cmd, result) {
         ],
       );
     }
+  } catch (e) { logErr(`onCmdEvent ${nodeId}`, e); }
+}
 
+/** Aksi pengguna dari web yang ditampilkan di halaman Aktivitas. */
+export async function logUserActivity(nodeId, deviceId, kind, data) {
+  if (!isDbAvailable()) return;
+  try {
+    await ensureNode(nodeId, null);
     await query(
       `INSERT INTO activity_log (node_id, device_id, occurred_at, event_kind, actor, payload_json)
-       VALUES (?, ?, ?, 'cmd', 'user', ?)`,
-      [nodeId, cmd.dev || null, ts, JSON.stringify({ id: cmd.id, action: cmd.action, on: cmd.on, result: state })],
+       VALUES (?, ?, ?, ?, 'user', ?)`,
+      [nodeId, deviceId, now(), kind, JSON.stringify(data)],
     );
-  } catch (e) { logErr(`onCmdEvent ${nodeId}`, e); }
+  } catch (e) { logErr(`logUserActivity ${nodeId}`, e); }
 }

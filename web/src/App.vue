@@ -27,6 +27,7 @@ const hideNav = computed(() => Boolean(route.meta.hideNav));
 let timer = null;
 onMounted(async () => {
   await session.refreshHealth();
+  if (session.isAuthed) await session.refreshMe().catch(() => {});
   if (session.isAuthed) await nodes.fetchAll();
   timer = setInterval(async () => {
     await session.refreshHealth();

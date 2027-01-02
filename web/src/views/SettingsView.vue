@@ -32,6 +32,13 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
         </span>
       </button>
+      <button class="s-row" type="button" @click="openSheet('tegangan')">
+        <span class="s-label">Tegangan listrik</span>
+        <span class="s-value">
+          <strong>{{ voltage }}</strong> V
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </span>
+      </button>
     </div>
 
     <div class="sec"><h2>Perangkat</h2><span>{{ devices.length }}</span></div>
@@ -77,23 +84,6 @@
       </div>
     </div>
 
-    <div class="sec"><h2>Lainnya</h2></div>
-    <div class="s-card glass">
-      <div class="s-row">
-        <span class="s-label">Versi aplikasi</span>
-        <span class="s-value">1.0.0</span>
-      </div>
-    </div>
-
-    <div class="s-card glass">
-      <button class="s-row danger" type="button" @click="logout">
-        <span class="s-label">Keluar</span>
-        <span class="s-value">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--status-error)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
-        </span>
-      </button>
-    </div>
-
     <BottomSheet v-model="sheetOpen" :title="sheetTitle" :subtitle="sheetSub">
       <div v-if="sheetType === 'tarif'" class="field">
         <label>Rp per kWh</label>
@@ -102,6 +92,10 @@
       <div v-else-if="sheetType === 'target'" class="field">
         <label>Target (kWh)</label>
         <div class="field-box glass"><input v-model.number="draft" type="number" inputmode="numeric" /></div>
+      </div>
+      <div v-else-if="sheetType === 'tegangan'" class="field">
+        <label>Tegangan (V), standar 220</label>
+        <div class="field-box glass"><input v-model.number="draft" type="number" min="100" max="260" inputmode="numeric" /></div>
       </div>
       <div v-else-if="sheetType === 'rename-node' || sheetType === 'rename-device'" class="field">
         <label>Nama tampilan</label>
@@ -132,6 +126,7 @@ const router = useRouter();
 
 const tarif = ref(1444.7);
 const targetKwh = ref(300);
+const voltage = ref(220);
 const busy = ref(false);
 const draftName = ref('');
 const renameTarget = ref(null);
@@ -190,6 +185,10 @@ function openSheet(type) {
     sheetTitle.value = 'Target bulanan';
     sheetSub.value = 'Progress di dashboard';
     draft.value = targetKwh.value;
+  } else if (type === 'tegangan') {
+    sheetTitle.value = 'Tegangan listrik';
+    sheetSub.value = 'Dipakai untuk perkiraan arus';
+    draft.value = voltage.value;
   }
   sheetOpen.value = true;
 }
@@ -223,6 +222,12 @@ async function saveSheet() {
       targetKwh.value = Number(draft.value) || targetKwh.value;
       await api.saveSettings({ tariffPerKwh: tarif.value, monthlyTargetKwh: targetKwh.value });
       await session.refreshSettings();
+    } else if (sheetType.value === 'tegangan') {
+      const v = Number(draft.value);
+      if (!(v >= 100 && v <= 260)) throw new Error('Tegangan harus 100–260 V');
+      await api.saveSettings({ tariffPerKwh: tarif.value, monthlyTargetKwh: targetKwh.value, voltage: v });
+      voltage.value = v;
+      await session.refreshSettings();
     } else if (sheetType.value === 'rename-node' && renameTarget.value) {
       const name = draftName.value.trim();
       if (!name) return;
@@ -240,17 +245,13 @@ async function saveSheet() {
   }
 }
 
-function logout() {
-  session.logout();
-  router.replace('/login');
-}
-
 onMounted(async () => {
   await nodes.fetchAll();
   await session.refreshSettings();
   if (session.settings) {
     tarif.value = session.settings.tariffPerKwh || tarif.value;
     targetKwh.value = session.settings.monthlyTargetKwh || targetKwh.value;
+    voltage.value = session.settings.voltage || 220;
   }
 });
 </script>

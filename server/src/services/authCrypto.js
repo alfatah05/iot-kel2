@@ -30,7 +30,7 @@ function b64urlJson(obj) {
   return b64url(JSON.stringify(obj));
 }
 
-export function signToken(payload, secret, expiresInSec = 60 * 60 * 24 * 7) {
+export function signToken(payload, secret, expiresInSec = 60 * 60 * 24 * 30) {
   const header = { alg: 'HS256', typ: 'JWT' };
   const body = {
     ...payload,

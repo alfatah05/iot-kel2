@@ -35,7 +35,7 @@
       <div class="ulist">
         <article v-for="(item, i) in group.items" :key="i" class="ucard glass">
           <div class="ucard-top">
-            <div class="dev-ic" :class="{ offline: item.kind === 'status' }" aria-hidden="true">
+            <div class="dev-ic" :class="{ online: item.event === 'came_online', offline: item.event === 'went_offline' }" aria-hidden="true">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4"/><path d="M12 17v4"/><circle cx="12" cy="12" r="3"/></svg>
             </div>
             <div class="nm">
@@ -57,7 +57,8 @@ import { api } from '../api/client.js';
 const filter = ref('all');
 const filters = [
   { id: 'all', label: 'Semua' },
-  { id: 'cmd', label: 'Perintah' },
+  { id: 'manual', label: 'Manual' },
+  { id: 'config', label: 'Setelan' },
   { id: 'status', label: 'Status' },
 ];
 
@@ -82,7 +83,8 @@ const groups = computed(() => {
     const day = dayLabel(item.ts);
     if (!map.has(day)) map.set(day, []);
     map.get(day).push({
-      kind: item.kind || 'cmd',
+      kind: item.kind,
+      event: item.event,
       title: item.title || item.event_kind || 'Aktivitas',
       sub: item.sub || [item.nodeId, item.device_id].filter(Boolean).join(' · '),
       time: item.time || '',

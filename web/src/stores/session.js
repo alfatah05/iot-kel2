@@ -42,8 +42,11 @@ export const useSessionStore = defineStore('session', () => {
     if (!token.value) return null;
     try {
       const data = await api.me();
-      user.value = data.user;
-      setStoredUser(data.user);
+      if (data.token) applySession(data.token, data.user);
+      else {
+        user.value = data.user;
+        setStoredUser(data.user);
+      }
       return data.user;
     } catch (e) {
       if (e.status === 401) logout();

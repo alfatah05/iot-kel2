@@ -41,7 +41,6 @@
         <div class="stat"><span>Intensitas</span><b>{{ brightness }}%</b></div>
       </div>
       <div class="stats" style="margin-top:10px">
-        <div class="stat"><span>Waktu nyala</span><b>{{ onTimeLabel }}</b></div>
         <div class="stat"><span>Fade</span><b>{{ fadeMs === 0 ? 'Langsung' : fadeMs + ' ms' }}</b></div>
       </div>
     </section>
@@ -78,7 +77,7 @@
       </div>
     </div>
 
-    <div class="sec"><h2>Estimasi listrik</h2></div>
+    <div class="sec"><h2>Daya &amp; sensor</h2></div>
     <div class="s-card glass">
       <button class="s-row" type="button" @click="openWatt">
         <span class="s-label">Daya perangkat</span>
@@ -154,7 +153,7 @@ const ratedWatt = ref(12);
 const holdS = ref(60);
 const brightness = ref(100);
 const fadeMs = ref(800);
-const fadeEnabled = ref(true);
+const fadeEnabled = ref(false);
 const schedules = ref([{ id: 's1', on: '18:00', off: '06:00', enabled: true }]);
 const editIdx = ref(0);
 const sheetOpen = ref(false);
@@ -191,18 +190,10 @@ const device = computed(() => {
       motion: Boolean(d.motion),
       fw: n.fw || '—',
       devId: d.id || 'lampu',
-      onS: Number(d.on_s || d.onS || 0),
       bri: Number(d.bri || 0),
     };
   }
-  return { name: nodeId.value || 'Perangkat', on: false, online: false, mode: 'auto', motion: false, fw: '—', devId: 'lampu', onS: 0, bri: 0 };
-});
-
-const onTimeLabel = computed(() => {
-  const s = device.value.onS || 0;
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  return h > 0 ? `${h}j ${m}m` : `${m} mnt`;
+  return { name: nodeId.value || 'Perangkat', on: false, online: false, mode: 'auto', motion: false, fw: '—', devId: 'lampu', bri: 0 };
 });
 
 function markDirty() {

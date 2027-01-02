@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { createAuthGuard } from './authPlugin.js';
 import { query, isDbAvailable } from '../db/pool.js';
+import { logUserActivity } from '../db/writer.js';
+import { configChanges, manualEvent } from '../services/activity.js';
 
 const PROTOCOL_VERSION = 2;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -131,6 +133,10 @@ export function registerNodeRoutes(app, { registry, bridge, config }) {
       const cmd = { v: PROTOCOL_VERSION, t: 'cmd', id, dev: parsed.data.dev, action: parsed.data.action };
       if (parsed.data.action === 'set') cmd.on = parsed.data.on;
 
+      // keadaan sebelum perintah, untuk dicatat di Aktivitas
+      const before = registry.snapshot(nodeId);
+      const event = manualEvent(cmd, before?.devs?.find((d) => d.id === cmd.dev), before?.mode);
+
       try {
         await bridge.publishCmd(nodeId, cmd);
       } catch (err) {
@@ -138,6 +144,7 @@ export function registerNodeRoutes(app, { registry, bridge, config }) {
         return reply.code(503).send({ ok: false, err: 'mqtt_unavailable' });
       }
       registry.trackCmd(nodeId, cmd);
+      if (event) await logUserActivity(nodeId, cmd.dev, 'manual', event);
       app.log.info({ nodeId, cmd }, 'cmd published');
       return { ok: true, id, pending: true };
     });
@@ -161,9 +168,8 @@ export function registerNodeRoutes(app, { registry, bridge, config }) {
           off: s.off,
           enabled: s.enabled !== false && s.en !== 0 && s.en !== false,
         }));
-        if (merged.schedules[0]) {
-          merged.sched = { on: merged.schedules[0].on, off: merged.schedules[0].off };
-        }
+        // jangan kirim 'sched' lama: firmware membacanya sebagai jadwal tambahan yang aktif
+        delete merged.sched;
       } else if (merged.sched) {
         merged.schedules = [
           { id: 's1', on: merged.sched.on, off: merged.sched.off, enabled: true },
@@ -177,6 +183,8 @@ export function registerNodeRoutes(app, { registry, bridge, config }) {
         return reply.code(503).send({ ok: false, err: 'mqtt_unavailable' });
       }
       registry.setConfig(nodeId, merged);
+      const devId = registry.snapshot(nodeId)?.devs?.[0]?.id || null;
+      await logUserActivity(nodeId, devId, 'config_saved', { changes: configChanges(prev, merged) });
       return { ok: true, config: merged };
     });
   });

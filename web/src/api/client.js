@@ -2,26 +2,26 @@ const TOKEN_KEY = 'iot_session_token';
 const USER_KEY = 'iot_session_user';
 
 export function getToken() {
-  return sessionStorage.getItem(TOKEN_KEY) || '';
+  return localStorage.getItem(TOKEN_KEY) || '';
 }
 
 export function setToken(t) {
   const v = (t || '').trim();
-  if (v) sessionStorage.setItem(TOKEN_KEY, v);
-  else sessionStorage.removeItem(TOKEN_KEY);
+  if (v) localStorage.setItem(TOKEN_KEY, v);
+  else localStorage.removeItem(TOKEN_KEY);
 }
 
 export function getStoredUser() {
   try {
-    return JSON.parse(sessionStorage.getItem(USER_KEY) || 'null');
+    return JSON.parse(localStorage.getItem(USER_KEY) || 'null');
   } catch {
     return null;
   }
 }
 
 export function setStoredUser(u) {
-  if (u) sessionStorage.setItem(USER_KEY, JSON.stringify(u));
-  else sessionStorage.removeItem(USER_KEY);
+  if (u) localStorage.setItem(USER_KEY, JSON.stringify(u));
+  else localStorage.removeItem(USER_KEY);
 }
 
 async function request(path, { method = 'GET', body, auth = true } = {}) {
@@ -44,6 +44,12 @@ async function request(path, { method = 'GET', body, auth = true } = {}) {
     data = { raw: text };
   }
   if (!r.ok) {
+    // sesi kedaluwarsa: kembali ke halaman login
+    if (r.status === 401 && auth) {
+      setToken('');
+      setStoredUser(null);
+      if (location.pathname !== '/login') location.assign('/login');
+    }
     const err = new Error(data?.err || `HTTP ${r.status}`);
     err.status = r.status;
     err.data = data;
@@ -76,6 +82,8 @@ export const api = {
       method: 'PUT',
       body: { name },
     }),
-  usage: (period = 'day') => request(`/api/usage?period=${encodeURIComponent(period)}`),
+  usage: (period = 'day', slot = null) =>
+    request(`/api/usage?period=${encodeURIComponent(period)}${slot === null ? '' : `&slot=${slot}`}`),
+  notifications: () => request('/api/notifications'),
   activity: (limit = 50) => request(`/api/activity?limit=${limit}`),
 };

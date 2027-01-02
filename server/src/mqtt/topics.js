@@ -90,13 +90,13 @@ export function handleMessage({ topic, payload, base, registry, log }) {
 
   if (kind === 'ack') {
     if (typeof obj.id !== 'string' || typeof obj.ok !== 'boolean') return 'ignored:ack';
-    registry.applyAck(nodeId, {
+    const sent = registry.applyAck(nodeId, {
       id: obj.id,
       ok: obj.ok,
       err: typeof obj.err === 'string' ? obj.err.slice(0, 120) : undefined,
     });
     log?.info({ nodeId, ack: obj.id, ok: obj.ok }, 'node ack');
-    dbWriter.onCmdEvent(nodeId, { id: obj.id, dev: obj.dev }, obj.ok ? 'ok' : 'failed').catch(() => {});
+    dbWriter.onCmdEvent(nodeId, { id: obj.id, dev: obj.dev ?? sent?.dev, action: sent?.action, on: sent?.on }, obj.ok ? 'ok' : 'failed').catch(() => {});
     return 'ack';
   }
 

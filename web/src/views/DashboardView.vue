@@ -25,28 +25,24 @@
 
     <section class="hero glass" aria-label="Penggunaan listrik hari ini">
       <div class="row">
-        <span class="label">Penggunaan hari ini</span>
-        <span class="pill" :class="session.health?.mqttConnected ? 'green' : 'red'">
+        <span class="label">{{ hourDetail ? `Penggunaan jam ${hourDetail.slot.label}` : 'Penggunaan hari ini' }}</span>
+        <button v-if="selectedHour !== null" type="button" class="pill gray" @click="pickHour(null)">
+          {{ hourDetail?.slot.label || 'Memuat…' }} ✕
+        </button>
+        <span v-else class="pill" :class="session.health?.mqttConnected ? 'green' : 'red'">
           <i></i>{{ session.health?.mqttConnected ? 'Live' : 'Down' }}
         </span>
       </div>
       <div class="row" style="margin-top:14px;align-items:flex-end">
-        <div class="big"><b>{{ todayKwhLabel }}</b><span>kWh</span></div>
+        <div class="big"><b>{{ todayWhLabel }}</b><span>Wh</span></div>
       </div>
-      <div class="sub">{{ todaySub }}</div>
-      <div class="bars" aria-hidden="true">
-        <div
-          v-for="(h, i) in hourBars"
-          :key="i"
-          :class="{ now: i === currentHour, future: i > currentHour }"
-          :style="{ height: h + '%' }"
-        ></div>
-      </div>
+      <div class="sub">atau {{ fmtKwh(shownKwh) }} kWh</div>
+      <UsageBars :bars="hourBars" :now-idx="currentHour" :selected="selectedHour" @pick="pickHour" />
       <div class="axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
       <div class="hr"></div>
       <div class="stats">
         <div class="stat"><span>Daya</span><b>{{ watts }} <small>W</small></b></div>
-        <div class="stat"><span>Tegangan</span><b>221 <small>V</small></b></div>
+        <div class="stat"><span>Tegangan</span><b>{{ volts }} <small>V</small></b></div>
         <div class="stat"><span>Arus</span><b>{{ amps }} <small>A</small></b></div>
       </div>
     </section>
@@ -56,7 +52,6 @@
         <span class="label">Bulan ini</span>
         <span class="num">{{ monthKwhLabel }}<small> kWh</small></span>
         <div class="progress"><div :style="{ width: monthPct + '%' }"></div></div>
-        <span class="cap">{{ monthPct }}% dari target {{ monthTarget }} kWh</span>
       </div>
       <div class="mini glass">
         <span class="label">Perangkat aktif</span>
@@ -64,20 +59,27 @@
         <div class="dots">
           <span v-for="(d, i) in deviceDots" :key="i" :class="{ on: d.on, offline: d.offline }"></span>
         </div>
-        <span class="cap">{{ offlineCount }} perangkat offline</span>
       </div>
     </section>
 
-    <section class="insight glass" role="button" tabindex="0" @click="$router.push('/settings')">
-      <div class="ic">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFD38A" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>
-      </div>
-      <div class="tx">
-        <b>{{ insightTitle }}</b>
-        <span>{{ insightSub }}</span>
-      </div>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.62)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-    </section>
+    <div v-if="alerts.length" class="alerts" aria-label="Peringatan">
+      <section
+        v-for="a in alerts"
+        :key="a.id"
+        class="insight glass"
+        :class="a.level"
+        role="button"
+        tabindex="0"
+        @click="$router.push(a.to)"
+        @keydown.enter.prevent="$router.push(a.to)"
+      >
+        <div class="ic" aria-hidden="true">!</div>
+        <div class="tx">
+          <b>{{ a.title }}</b>
+          <span>{{ a.sub }}</span>
+        </div>
+      </section>
+    </div>
 
     <div class="sec"><h2>Perangkat</h2><span>{{ filteredDevices.length }} ditampilkan</span></div>
     <div class="chips" role="tablist" aria-label="Filter perangkat">
@@ -127,11 +129,15 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
+import UsageBars from '../components/charts/UsageBars.vue';
 import HomeDropdown from '../components/layout/HomeDropdown.vue';
 import { api } from '../api/client.js';
+import { fmtWh } from '../utils/energi.js';
 import { useSessionStore } from '../stores/session.js';
 import { useNodesStore } from '../stores/nodes.js';
 
+const router = useRouter();
 const session = useSessionStore();
 const nodes = useNodesStore();
 const busyMap = ref({});
@@ -141,10 +147,12 @@ const homeId = ref('main');
 const usageDay = ref(null);
 const usageMonth = ref(null);
 const notifDot = ref(false);
+const usageAlerts = ref([]);
 
-const monthTarget = 300;
-const currentHour = new Date().getHours();
-const defaultBars = [12, 18, 15, 10, 8, 9, 14, 28, 42, 55, 60, 58, 52, 48, 50, 54, 62, 70, 68, 55, 40, 30, 22, 16];
+const monthTarget = computed(() => Number(session.settings?.monthlyTargetKwh) || 300);
+const currentHour = ref(new Date().getHours());
+let refreshTimer = null;
+const defaultBars = Array(24).fill(4);
 
 function fmtKwh(n) {
   const v = Number(n) || 0;
@@ -160,7 +168,7 @@ const currentHome = computed(() => homes.value.find((h) => h.id === homeId.value
 
 const hour = new Date().getHours();
 const greeting = computed(() => {
-  const who = 'Nabil';
+  const who = session.user?.displayName || 'Pengguna';
   if (hour < 11) return `Selamat pagi, ${who}`;
   if (hour < 15) return `Selamat siang, ${who}`;
   if (hour < 19) return `Selamat sore, ${who}`;
@@ -178,36 +186,48 @@ const hourBars = computed(() => {
 });
 
 const todayKwh = computed(() => Number(usageDay.value?.totalKwh) || 0);
-const todayKwhLabel = computed(() => {
-  if (usageDay.value?.totalKwhLabel) return usageDay.value.totalKwhLabel;
-  return fmtKwh(todayKwh.value);
-});
-const todaySub = computed(() => {
-  if (usageDay.value?.totalCost && usageDay.value.source === 'db') return `Est. ${usageDay.value.totalCost}`;
-  if (usageDay.value?.source === 'memory' || !usageDay.value) {
-    return session.health?.dbConnected ? 'Menunggu data telemetri…' : 'DB belum terhubung · angka akan terisi otomatis';
+const shownKwh = computed(() => (hourDetail.value ? Number(hourDetail.value.totalKwh) || 0 : todayKwh.value));
+const todayWhLabel = computed(() => fmtWh(shownKwh.value));
+
+const selectedHour = ref(null);
+const hourData = ref(null);
+// hanya dipakai kalau balasannya cocok dengan bar yang sedang dipilih
+const hourDetail = computed(() =>
+  selectedHour.value !== null && hourData.value?.slot?.index === selectedHour.value ? hourData.value : null,
+);
+async function loadHour() {
+  if (selectedHour.value === null) return;
+  try {
+    hourData.value = await api.usage('day', selectedHour.value);
+  } catch {
+    hourData.value = null;
   }
-  return usageDay.value.totalCost || 'Est. —';
-});
+}
+function pickHour(i) {
+  selectedHour.value = i;
+  loadHour();
+}
 
 const monthKwh = computed(() => Number(usageMonth.value?.totalKwh) || 0);
 const monthKwhLabel = computed(() => {
   if (usageMonth.value?.totalKwhLabel) return usageMonth.value.totalKwhLabel;
   return fmtKwh(monthKwh.value);
 });
-const monthPct = computed(() => Math.min(100, Math.round((monthKwh.value / monthTarget) * 100)));
+const monthPct = computed(() => Math.min(100, Math.round((monthKwh.value / monthTarget.value) * 100)));
 
 const devices = computed(() => {
   const out = [];
   for (const n of nodes.list) {
     const devs = n.devs?.length ? n.devs : [{ id: 'lampu', on: false }];
+    const nodeName = n.name || n.id;
     for (const d of devs) {
+      const alias = d.name && d.name !== d.id ? d.name : null;
       out.push({
         key: `${n.id}:${d.id}`,
         nodeId: n.id,
         devId: d.id || 'lampu',
-        name: d.id === 'lampu' ? n.id : `${n.id} / ${d.id}`,
-        room: n.id,
+        name: alias || (d.id === 'lampu' ? nodeName : `${nodeName} / ${d.id}`),
+        room: nodeName,
         on: Boolean(d.on),
         online: Boolean(n.online),
         watt: d.w ?? (d.on ? 12 : 0),
@@ -225,17 +245,39 @@ const filteredDevices = computed(() =>
   roomFilter.value === 'Semua' ? devices.value : devices.value.filter((d) => d.room === roomFilter.value),
 );
 const activeCount = computed(() => devices.value.filter((d) => d.on && d.online).length);
-const offlineCount = computed(() => devices.value.filter((d) => !d.online).length);
 const totalCount = computed(() => devices.value.length);
 const deviceDots = computed(() => devices.value.slice(0, 8).map((d) => ({ on: d.on && d.online, offline: !d.online })));
 const watts = computed(() => devices.value.filter((d) => d.on && d.online).reduce((s, d) => s + (Number(d.watt) || 0), 0));
-const amps = computed(() => (watts.value / 221).toFixed(2));
+// tegangan dari Pengaturan, arus = daya / tegangan (perkiraan, bukan sensor)
+const volts = computed(() => Number(session.settings?.voltage) || 220);
+const amps = computed(() =>
+  (watts.value / volts.value).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+);
 
-const insightTitle = computed(() => {
-  const on = devices.value.find((d) => d.on && d.online);
-  return on ? `${on.name} sedang nyala` : 'Belum ada perangkat aktif';
+const alerts = computed(() => {
+  const out = [];
+  if (session.health && !session.health.mqttConnected) {
+    out.push({ id: 'mqtt', level: 'error', title: 'Broker MQTT terputus', sub: 'Perintah tidak bisa dikirim', to: '/activity' });
+  }
+  if (session.health && !session.health.dbConnected) {
+    out.push({ id: 'db', level: 'error', title: 'Database terputus', sub: 'Pemakaian tidak tercatat', to: '/usage' });
+  }
+  for (const n of nodes.list.filter((x) => !x.online)) {
+    out.push({ id: `off-${n.id}`, level: 'error', title: `${n.name || n.id} offline`, sub: 'Cek daya dan WiFi ESP', to: `/devices/${n.id}` });
+  }
+  return [...out, ...usageAlerts.value];
 });
-const insightSub = computed(() => 'Atur jadwal otomatis agar lebih hemat');
+
+async function loadNotif() {
+  try {
+    const data = await api.notifications();
+    usageAlerts.value = data.alerts || [];
+    const seen = Number(localStorage.getItem('iot_notif_seen') || 0);
+    notifDot.value = (data.items || []).some((i) => i.ts > seen);
+  } catch {
+    usageAlerts.value = [];
+  }
+}
 
 function onHomeSelect(h) {
   homeId.value = h.id;
@@ -254,7 +296,7 @@ async function loadUsage() {
     usageDay.value = null;
   }
   try {
-    usageMonth.value = await api.usage('month');
+    usageMonth.value = await api.usage('thismonth');
   } catch {
     usageMonth.value = null;
   }
@@ -277,6 +319,17 @@ async function onToggle(d) {
 onMounted(() => {
   document.addEventListener('click', onDocClick);
   loadUsage();
+  loadNotif();
+  session.refreshSettings();
+  refreshTimer = setInterval(() => {
+    currentHour.value = new Date().getHours();
+    loadUsage();
+    loadHour();
+    loadNotif();
+  }, 15_000);
 });
-onUnmounted(() => document.removeEventListener('click', onDocClick));
+onUnmounted(() => {
+  document.removeEventListener('click', onDocClick);
+  clearInterval(refreshTimer);
+});
 </script>

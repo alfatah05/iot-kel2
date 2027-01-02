@@ -150,6 +150,7 @@ CREATE TABLE IF NOT EXISTS user_settings (
   tariff_per_kwh       DECIMAL(10,2) NOT NULL DEFAULT 1444.70,
   monthly_target_kwh   DECIMAL(8,2) NOT NULL DEFAULT 300.00,
   default_home_id      INT UNSIGNED NULL,
+  voltage              DECIMAL(6,1) NOT NULL DEFAULT 220.0,
   updated_at           INT UNSIGNED NOT NULL DEFAULT (UNIX_TIMESTAMP()),
   PRIMARY KEY (user_id),
   CONSTRAINT fk_settings_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,

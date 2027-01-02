@@ -1,5 +1,8 @@
 import { query, isDbAvailable } from '../db/pool.js';
 import { createAuthGuard } from './authPlugin.js';
+import { buildInsights } from '../services/insights.js';
+import { ACTIVITY_KINDS, describe } from '../services/activity.js';
+import { usageRange, fillBuckets, slotRange } from '../services/usagePeriod.js';
 
 const TARIFF = Number(process.env.DEFAULT_TARIFF_PER_KWH || 1444.7);
 const TZ = Number(process.env.TZ_OFFSET_MINUTES || 420) * 60;
@@ -14,8 +17,8 @@ function fmtKwh(n) {
     maximumFractionDigits: digits,
   });
 }
-function fmtRp(kwh) {
-  return 'Rp ' + Math.round(kwh * TARIFF).toLocaleString('id-ID');
+function fmtRp(kwh, tariff = TARIFF) {
+  return 'Rp ' + Math.round(kwh * tariff).toLocaleString('id-ID');
 }
 function hourStart(ts) {
   return ts - (ts % 3600);
@@ -28,23 +31,6 @@ function formatTime(ts) {
     timeZone: 'Asia/Jakarta',
   });
 }
-function titleFor(r, data) {
-  switch (r.event_kind) {
-    case 'turned_on':
-      return `${r.device_id || r.node_id} dinyalakan`;
-    case 'turned_off':
-      return `${r.device_id || r.node_id} dimatikan`;
-    case 'came_online':
-      return `${r.node_id} online`;
-    case 'went_offline':
-      return `${r.node_id} offline`;
-    case 'cmd':
-      return `Perintah ${data?.action || ''} ${data?.on === true ? 'ON' : data?.on === false ? 'OFF' : ''}`.trim();
-    default:
-      return r.event_kind;
-  }
-}
-
 export function registerDataRoutes(app, { config }) {
   const authGuard = createAuthGuard(config);
 
@@ -52,10 +38,12 @@ export function registerDataRoutes(app, { config }) {
     api.addHook('onRequest', authGuard);
 
     api.get('/api/usage', async (req) => {
-      const period = ['day', 'week', 'month'].includes(req.query.period) ? req.query.period : 'day';
+      const period = ['day', 'week', 'month', 'thismonth'].includes(req.query.period) ? req.query.period : 'day';
       const now = Math.floor(Date.now() / 1000);
-      const span = period === 'day' ? 86400 : period === 'week' ? 7 * 86400 : 30 * 86400;
-      const from = now - span;
+      const range = usageRange(period, now, TZ);
+      const { from } = range;
+      // kalau satu bar diklik, total & perangkat dihitung untuk bar itu saja
+      const slot = slotRange(range, req.query.slot, now, TZ);
 
       if (!isDbAvailable()) {
         return {
@@ -66,16 +54,31 @@ export function registerDataRoutes(app, { config }) {
           totalKwhLabel: '0,000',
           totalCost: fmtRp(0),
           bars: [],
+          axis: range.axis,
           devices: [],
           note: 'database offline',
         };
       }
 
+      // tarif dari halaman Pengaturan; fallback ke .env
+      let tariff = TARIFF;
+      if (req.auth?.userId) {
+        const s = await query('SELECT tariff_per_kwh FROM user_settings WHERE user_id = ?', [req.auth.userId]);
+        tariff = Number(s?.[0]?.tariff_per_kwh) || TARIFF;
+      }
+
       const byDev =
         (await query(
-          `SELECT node_id, device_id, SUM(kwh) AS kwh FROM telemetry_hourly
-           WHERE hour_start >= ? GROUP BY node_id, device_id ORDER BY kwh DESC`,
-          [from],
+          `SELECT d.node_id, d.device_id, d.name, n.name AS node_name,
+                  COALESCE(SUM(t.kwh), 0) AS kwh, COALESCE(SUM(t.on_seconds), 0) AS on_s
+           FROM devices d
+           LEFT JOIN nodes n ON n.id = d.node_id
+           LEFT JOIN telemetry_hourly t
+             ON t.node_id = d.node_id AND t.device_id = d.device_id
+             AND t.hour_start >= ? AND t.hour_start < ?
+           GROUP BY d.node_id, d.device_id, d.name, n.name
+           ORDER BY kwh DESC, on_s DESC`,
+          [slot ? slot.from : from, slot ? slot.to : now + 1],
         )) || [];
 
       const total = byDev.reduce((s, r) => s + Number(r.kwh || 0), 0);
@@ -84,35 +87,23 @@ export function registerDataRoutes(app, { config }) {
         return {
           nodeId: r.node_id,
           devId: r.device_id,
-          name: r.device_id,
-          room: r.node_id,
+          name: r.name || r.device_id,
+          room: r.node_name || r.node_id,
           kwh: fmtKwh(k),
-          cost: fmtRp(k),
+          kwhValue: k,
+          cost: fmtRp(k, tariff),
+          onSeconds: Number(r.on_s || 0),
           pct: total > 0 ? Math.round((k / total) * 100) : 0,
         };
       });
 
-      let bars = [];
-      if (period === 'day') {
-        const hourly =
-          (await query(
-            `SELECT hour_start, SUM(kwh) AS kwh FROM telemetry_hourly
-             WHERE hour_start >= ? GROUP BY hour_start ORDER BY hour_start`,
-            [now - 86400],
-          )) || [];
-        const map = new Map(hourly.map((h) => [Number(h.hour_start), Number(h.kwh)]));
-        const start = hourStart(now - 86400);
-        for (let i = 0; i < 24; i++) bars.push(map.get(start + i * 3600) || 0);
-      } else {
-        const daily =
-          (await query(
-            `SELECT FLOOR((hour_start + ?) / 86400) AS day_bucket, SUM(kwh) AS kwh
-             FROM telemetry_hourly WHERE hour_start >= ?
-             GROUP BY day_bucket ORDER BY day_bucket`,
-            [TZ, from],
-          )) || [];
-        bars = daily.map((d) => Number(d.kwh || 0));
-      }
+      const hourly =
+        (await query(
+          `SELECT hour_start, SUM(kwh) AS kwh FROM telemetry_hourly
+           WHERE hour_start >= ? GROUP BY hour_start`,
+          [from],
+        )) || [];
+      const bars = fillBuckets(hourly, range);
       const maxB = Math.max(...bars, 0.001);
       const barsPct = bars.map((b) => Math.round((b / maxB) * 100));
 
@@ -122,23 +113,86 @@ export function registerDataRoutes(app, { config }) {
         period,
         totalKwh: total,
         totalKwhLabel: fmtKwh(total),
-        totalCost: fmtRp(total),
+        totalCost: fmtRp(total, tariff),
+        totalCostValue: total * tariff,
         bars: barsPct,
+        axis: range.axis,
+        slot: slot && { index: slot.index, label: slot.label, hours: slot.hours },
         devices,
       };
     });
 
+    api.get('/api/notifications', async (req) => {
+      const now = Math.floor(Date.now() / 1000);
+      if (!isDbAvailable()) return { ok: true, source: 'memory', items: [], alerts: [] };
+
+      const { from: dayStart } = usageRange('day', now, TZ);
+      const { from: monthStart } = usageRange('thismonth', now, TZ);
+      const sum = async (a, b) => {
+        const r = await query(
+          'SELECT COALESCE(SUM(kwh), 0) AS kwh FROM telemetry_hourly WHERE hour_start >= ? AND hour_start < ?',
+          [a, b],
+        );
+        return Number(r?.[0]?.kwh || 0);
+      };
+      // hanya jam yang sudah penuh, supaya perbandingannya adil
+      const thisHour = hourStart(now);
+
+      let target = 300;
+      if (req.auth?.userId) {
+        const s = await query('SELECT monthly_target_kwh FROM user_settings WHERE user_id = ?', [req.auth.userId]);
+        target = Number(s?.[0]?.monthly_target_kwh) || target;
+      }
+
+      const { daily, alerts } = buildInsights(
+        {
+          todaySoFar: await sum(dayStart, thisHour),
+          yesterdaySameTime: await sum(dayStart - 86400, thisHour - 86400),
+          yesterday: await sum(dayStart - 86400, dayStart),
+          dayBefore: await sum(dayStart - 2 * 86400, dayStart - 86400),
+          month: await sum(monthStart, now + 1),
+          target,
+        },
+        { dayStart, now },
+      );
+
+      const rows =
+        (await query(
+          `SELECT a.id, a.node_id, a.occurred_at, a.event_kind, n.name
+           FROM activity_log a LEFT JOIN nodes n ON n.id = a.node_id
+           WHERE a.event_kind IN ('came_online', 'went_offline') AND a.occurred_at >= ?
+           ORDER BY a.occurred_at DESC LIMIT 50`,
+          [now - 7 * 86400],
+        )) || [];
+      const events = rows.map((r) => ({
+        id: `ev-${r.id}`,
+        kind: r.event_kind === 'came_online' ? 'online' : 'offline',
+        ts: r.occurred_at,
+        title: `${r.name || r.node_id} ${r.event_kind === 'came_online' ? 'online' : 'offline'}`,
+        sub: `Node ${r.node_id}`,
+      }));
+
+      const items = [...daily, ...events].sort((a, b) => b.ts - a.ts);
+      return { ok: true, source: 'db', items, alerts };
+    });
+
     api.get('/api/activity', async (req) => {
-      const limit = Math.min(Number(req.query.limit) || 50, 200);
+      const limit = Math.max(1, Math.min(Math.floor(Number(req.query.limit)) || 50, 200));
       if (!isDbAvailable()) {
         return { ok: true, source: 'memory', items: [] };
       }
 
+      // hanya jenis yang relevan; catatan lama (perintah/nyala otomatis) tidak ikut
       const rows =
         (await query(
-          `SELECT id, node_id, device_id, occurred_at, event_kind, actor, payload_json
-           FROM activity_log ORDER BY occurred_at DESC LIMIT ?`,
-          [limit],
+          `SELECT a.id, a.node_id, a.occurred_at, a.event_kind, a.payload_json,
+                  n.name AS node_name, d.name AS device_name, d.device_id
+           FROM activity_log a
+           LEFT JOIN nodes n ON n.id = a.node_id
+           LEFT JOIN devices d ON d.node_id = a.node_id AND d.device_id = a.device_id
+           WHERE a.event_kind IN (${ACTIVITY_KINDS.map(() => '?').join(',')})
+           ORDER BY a.occurred_at DESC, a.id DESC LIMIT ${limit}`,
+          ACTIVITY_KINDS,
         )) || [];
 
       const items = rows.map((r) => {
@@ -150,17 +204,15 @@ export function registerDataRoutes(app, { config }) {
             data = {};
           }
         }
-        const kind =
-          r.event_kind?.startsWith('turned') || r.event_kind === 'cmd'
-            ? 'cmd'
-            : r.event_kind?.includes('online') || r.event_kind?.includes('offline')
-              ? 'status'
-              : 'cmd';
+        const alias = r.device_name && r.device_name !== r.device_id ? r.device_name : null;
+        const name = alias || r.node_name || r.node_id;
+        const { group, title, detail } = describe(r.event_kind, data, name);
         return {
           id: r.id,
-          kind,
-          title: titleFor(r, data),
-          sub: [r.actor, r.node_id, r.device_id].filter(Boolean).join(' · '),
+          kind: group,
+          event: r.event_kind,
+          title,
+          sub: detail || `Node ${r.node_id}`,
           ts: r.occurred_at,
           time: formatTime(r.occurred_at),
           nodeId: r.node_id,

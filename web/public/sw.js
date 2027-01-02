@@ -1,4 +1,4 @@
-const CACHE = 'iot-monitor-v1';
+const CACHE = 'iot-monitor-v2';
 const PRECACHE = ['/', '/index.html'];
 
 self.addEventListener('install', (e) => {
@@ -29,7 +29,13 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // Static & navigasi: cache-first, fallback network
+  // Halaman: network-first supaya hasil deploy baru langsung terpakai
+  if (request.mode === 'navigate') {
+    e.respondWith(fetch(request).catch(() => caches.match('/index.html')));
+    return;
+  }
+
+  // Static: cache-first, fallback network
   e.respondWith(
     caches.match(request).then((cached) => {
       const fetched = fetch(request)

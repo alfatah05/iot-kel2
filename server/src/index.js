@@ -29,6 +29,7 @@ registerDataRoutes(app, { config });
 app.get('/api/health', async () => ({
   ok: true,
   stage: 3,
+  build: 'fix-v8',
   transport: 'mqtt',
   mqttConnected: bridge.isConnected(),
   dbConnected: isDbAvailable(),

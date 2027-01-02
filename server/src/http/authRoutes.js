@@ -114,6 +114,8 @@ export function registerAuthRoutes(app, { config }) {
     if (!u) return reply.code(401).send({ ok: false, err: 'unauthorized' });
     return {
       ok: true,
+      // perpanjang sesi setiap kali aplikasi dibuka
+      token: signToken({ sub: String(u.id), email: u.email, name: u.display_name || null }, jwtSecret),
       user: { id: u.id, email: u.email, displayName: u.display_name || u.email.split('@')[0] },
     };
   });
@@ -122,6 +124,7 @@ export function registerAuthRoutes(app, { config }) {
     const defaults = {
       tariffPerKwh: Number(process.env.DEFAULT_TARIFF_PER_KWH || 1444.7),
       monthlyTargetKwh: 300,
+      voltage: 220,
       homeName: 'Rumah Utama',
     };
     if (!isDbAvailable() || req.auth?.type === 'api') {
@@ -142,12 +145,15 @@ export function registerAuthRoutes(app, { config }) {
       );
       return { ok: true, settings: defaults, source: 'default' };
     }
+    // query terpisah: kalau migrasi 03 belum dijalankan, setelan lain tetap terbaca
+    const volt = await query('SELECT voltage FROM user_settings WHERE user_id = ?', [req.auth.userId]);
     return {
       ok: true,
       source: 'db',
       settings: {
         tariffPerKwh: Number(r.tariff_per_kwh),
         monthlyTargetKwh: Number(r.monthly_target_kwh),
+        voltage: Number(volt?.[0]?.voltage) || 220,
         homeName: r.home_name || 'Rumah Utama',
       },
     };
@@ -171,10 +177,15 @@ export function registerAuthRoutes(app, { config }) {
          updated_at = UNIX_TIMESTAMP()`,
       [
         req.auth.userId,
-        Number.isFinite(tariff) ? tariff : 1444.7,
-        Number.isFinite(target) ? target : 300,
+        tariff > 0 ? tariff : 1444.7,
+        target > 0 ? target : 300,
       ],
     );
+    const voltage = Number(req.body?.voltage);
+    if (voltage >= 100 && voltage <= 260) {
+      const saved = await query('UPDATE user_settings SET voltage = ? WHERE user_id = ?', [voltage, req.auth.userId]);
+      if (!saved) return reply.code(500).send({ ok: false, err: 'Tegangan gagal disimpan (jalankan 03_add_voltage.sql)' });
+    }
     return { ok: true };
   });
 }

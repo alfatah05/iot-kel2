@@ -30,3 +30,7 @@ input::placeholder { color: var(--color-fg-muted); }
 }
 .view { display: flex; flex-direction: column; gap: var(--space-4); }
 .view[hidden] { display: none; }
+
+/* sembunyikan scrollbar (browser & PWA), scroll tetap berfungsi */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; }

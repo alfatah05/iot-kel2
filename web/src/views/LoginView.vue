@@ -34,10 +34,6 @@
       <button v-else type="button" class="btn-glass glass" style="font-size:13px" @click="mode = 'login'">
         Sudah punya akun? Masuk
       </button>
-
-      <p style="text-align:center;font-size:12px;color:var(--color-fg-muted);margin:0">
-        Stage 3 · akun dari database
-      </p>
     </div>
   </div>
 </template>
