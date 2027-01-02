@@ -160,6 +160,24 @@ export function registerNodeRoutes(app, { registry, bridge, config }) {
       return { ok: true, nodeId, homeId };
     });
 
+    api.post('/api/nodes/:id/unclaim', async (req, reply) => {
+      if (req.auth?.type !== 'user') {
+        return reply.code(403).send({ ok: false, err: 'user_required' });
+      }
+      if (!isDbAvailable()) {
+        return reply.code(503).send({ ok: false, err: 'database_unavailable' });
+      }
+      const nodeId = req.params.id;
+      if (!(await userOwnsNode(req.auth.userId, nodeId))) {
+        return reply.code(403).send({ ok: false, err: 'not_owner' });
+      }
+      await query(
+        `UPDATE nodes SET home_id = NULL, claimed_at = NULL, updated_at = UNIX_TIMESTAMP() WHERE id = ?`,
+        [nodeId],
+      );
+      return { ok: true, nodeId };
+    });
+
     api.put('/api/nodes/:id/name', async (req, reply) => {
       const nodeId = req.params.id;
       if (req.auth?.type !== 'api' && !(await userOwnsNode(req.auth?.userId, nodeId))) {
