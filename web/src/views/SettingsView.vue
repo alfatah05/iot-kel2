@@ -43,9 +43,6 @@
           <h3>{{ d.name }}</h3>
           <p>Node {{ d.nodeLabel }} · {{ d.devId }}</p>
         </div>
-        <button class="icon-btn glass" type="button" style="width:36px;height:36px;flex-shrink:0" aria-label="Ubah nama perangkat" @click.stop="openRenameDevice(d)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-        </button>
       </div>
     </div>
 
@@ -69,9 +66,6 @@
           <p>ID {{ n.id }}{{ n.fw ? ` · fw ${n.fw}` : '' }}</p>
         </div>
         <span class="pill" :class="n.online ? 'green' : 'red'" style="flex-shrink:0"><i></i>{{ n.online ? 'Online' : 'Offline' }}</span>
-        <button class="icon-btn glass" type="button" style="width:36px;height:36px;flex-shrink:0" aria-label="Ubah nama node" @click.stop="openRenameNode(n)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-        </button>
       </div>
     </div>
     <button class="btn-glass glass" type="button" style="margin-top:8px" @click="openClaim">+ Claim node</button>
@@ -91,7 +85,7 @@
       </div>
       <div v-else-if="sheetType === 'rename-node' || sheetType === 'rename-device'" class="field">
         <label>Nama tampilan</label>
-        <div class="field-box glass"><input v-model="draftName" type="text" maxlength="64" :placeholder="sheetType === 'rename-node' ? 'Contoh: Node Taman' : 'Contoh: Lampu teras'" /></div>
+        <div class="field-box claim-field"><input v-model="draftName" type="text" maxlength="64" :placeholder="sheetType === 'rename-node' ? 'Contoh: Node Taman' : 'Contoh: Lampu teras'" /></div>
         <p style="margin:6px 0 0;font-size:12px;color:var(--color-fg-muted)">
           {{ sheetType === 'rename-node' ? 'Hanya nama node. Perangkat di dalamnya tidak berubah.' : 'Hanya nama perangkat. Nama node tetap.' }}
         </p>
@@ -201,24 +195,6 @@ function openClaim() {
   sheetOpen.value = true;
 }
 
-function openRenameNode(n) {
-  sheetType.value = 'rename-node';
-  sheetTitle.value = 'Ubah nama node';
-  sheetSub.value = `ID teknis: ${n.id}`;
-  draftName.value = n.name && n.name !== n.id ? n.name : '';
-  renameTarget.value = { type: 'node', id: n.id };
-  sheetOpen.value = true;
-}
-
-function openRenameDevice(d) {
-  sheetType.value = 'rename-device';
-  sheetTitle.value = 'Ubah nama perangkat';
-  sheetSub.value = `Node ${d.nodeId} · ID ${d.devId}`;
-  draftName.value = d.name && d.name !== d.devId ? d.name : '';
-  renameTarget.value = { type: 'device', nodeId: d.nodeId, devId: d.devId };
-  sheetOpen.value = true;
-}
-
 async function saveSheet() {
   busy.value = true;
   try {
@@ -236,14 +212,6 @@ async function saveSheet() {
       await api.saveSettings({ tariffPerKwh: tarif.value, monthlyTargetKwh: targetKwh.value, voltage: v });
       voltage.value = v;
       await session.refreshSettings();
-    } else if (sheetType.value === 'rename-node' && renameTarget.value) {
-      const name = draftName.value.trim();
-      if (!name) return;
-      await nodes.renameNode(renameTarget.value.id, name);
-    } else if (sheetType.value === 'rename-device' && renameTarget.value) {
-      const name = draftName.value.trim();
-      if (!name) return;
-      await nodes.renameDevice(renameTarget.value.nodeId, renameTarget.value.devId, name);
     } else if (sheetType.value === 'claim') {
       const nid = claimNodeId.value.trim();
       const pin = claimPin.value.trim();
