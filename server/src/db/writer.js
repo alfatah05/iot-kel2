@@ -3,6 +3,7 @@
  */
 import { query, isDbAvailable } from './pool.js';
 import { createOnTimeTracker } from '../services/onTime.js';
+import { pushNodeStatus } from '../services/push.js';
 
 const trackOnTime = createOnTimeTracker(Number(process.env.OFFLINE_AFTER_S || 45));
 
@@ -78,6 +79,7 @@ export async function onStatus(nodeId, status) {
        VALUES (?, ?, ?, 'system', ?)`,
       [nodeId, ts, event, JSON.stringify({ status })],
     );
+    pushNodeStatus(nodeId, event).catch((err) => logErr(`push ${nodeId}`, err));
   } catch (e) { logErr(`onStatus ${nodeId}`, e); }
 }
 

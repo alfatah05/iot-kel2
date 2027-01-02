@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import { getToken, setToken, getStoredUser, setStoredUser, api } from '../api/client.js';
+import { unregisterPush } from '../native/push.js';
 
 export const useSessionStore = defineStore('session', () => {
   const token = ref(getToken());
@@ -18,7 +19,8 @@ export const useSessionStore = defineStore('session', () => {
     user.value = u;
   }
 
-  function logout() {
+  async function logout() {
+    await unregisterPush().catch(() => {});
     setToken('');
     setStoredUser(null);
     token.value = '';

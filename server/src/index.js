@@ -3,9 +3,12 @@ import { config } from './config.js';
 import { registerNodeRoutes } from './http/nodeRoutes.js';
 import { registerDataRoutes } from './http/dataRoutes.js';
 import { registerAuthRoutes } from './http/authRoutes.js';
+import { registerCors } from './http/cors.js';
+import { registerPushRoutes } from './http/pushRoutes.js';
 import { createMqttBridge } from './mqtt/client.js';
 import { createNodeRegistry } from './services/nodeRegistry.js';
 import { initDb, closeDb, isDbAvailable, getDbError } from './db/pool.js';
+import { ensurePushTables, sweepUsagePushes } from './services/push.js';
 
 const app = Fastify({ logger: { level: config.logLevel } });
 
@@ -15,6 +18,7 @@ if (!config.apiToken) {
 }
 
 await initDb(app.log);
+await ensurePushTables().catch((err) => app.log.warn({ err: err.message }, 'push tables'));
 
 const registry = createNodeRegistry({
   offlineAfterS: config.offlineAfterS,
@@ -22,7 +26,9 @@ const registry = createNodeRegistry({
 });
 const bridge = createMqttBridge({ config, registry, log: app.log });
 
+registerCors(app);
 registerAuthRoutes(app, { config });
+registerPushRoutes(app, { config });
 registerNodeRoutes(app, { registry, bridge, config });
 registerDataRoutes(app, { config });
 
@@ -48,6 +54,14 @@ async function shutdown(signal) {
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
+
+const pushTimer = setInterval(() => {
+  sweepUsagePushes().catch((err) => app.log.warn({ err: err.message }, 'push sweep'));
+}, 30 * 60 * 1000);
+pushTimer.unref?.();
+setTimeout(() => {
+  sweepUsagePushes().catch((err) => app.log.warn({ err: err.message }, 'push sweep'));
+}, 20_000).unref?.();
 
 try {
   await app.listen({ port: config.port, host: config.host });

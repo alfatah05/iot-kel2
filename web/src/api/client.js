@@ -1,5 +1,16 @@
+import { Capacitor } from '@capacitor/core';
+
 const TOKEN_KEY = 'iot_session_token';
 const USER_KEY = 'iot_session_user';
+
+const fromEnv = String(import.meta.env.VITE_API_BASE || '').trim().replace(/\/$/, '');
+
+/** Web/PWA: path relatif (Nginx same-origin). Aplikasi native: domain backend. */
+export const API_BASE = fromEnv || (Capacitor.isNativePlatform() ? 'https://dewa.nbil.my.id' : '');
+
+function endpoint(path) {
+  return `${API_BASE}${path}`;
+}
 
 export function getToken() {
   return localStorage.getItem(TOKEN_KEY) || '';
@@ -31,7 +42,7 @@ async function request(path, { method = 'GET', body, auth = true } = {}) {
     const t = getToken();
     if (t) headers.Authorization = `Bearer ${t}`;
   }
-  const r = await fetch(path, {
+  const r = await fetch(endpoint(path), {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -87,4 +98,8 @@ export const api = {
     request(`/api/usage?period=${encodeURIComponent(period)}${slot === null ? '' : `&slot=${slot}`}`),
   notifications: () => request('/api/notifications'),
   activity: (limit = 50) => request(`/api/activity?limit=${limit}`),
+  registerPush: (token, platform) =>
+    request('/api/push/register', { method: 'POST', body: { token, platform } }),
+  unregisterPush: (token, platform) =>
+    request('/api/push/unregister', { method: 'POST', body: { token, platform } }),
 };

@@ -72,6 +72,7 @@ import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useSessionStore } from '../stores/session.js';
 import { useNodesStore } from '../stores/nodes.js';
+import { initPush } from '../native/push.js';
 
 const session = useSessionStore();
 const nodes = useNodesStore();
@@ -116,6 +117,7 @@ async function submit() {
     }
     await session.refreshSettings();
     await nodes.fetchAll();
+    await initPush().catch(() => {});
     router.replace(route.query.redirect || '/');
   } catch (e) {
     if (e.data?.err === 'email_taken') {
