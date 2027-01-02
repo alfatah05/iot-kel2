@@ -2,7 +2,7 @@
   <div class="glow a" aria-hidden="true"></div>
   <div class="glow b" aria-hidden="true"></div>
   <div class="app" :class="{ 'no-nav-pad': hideNav }">
-    <header v-if="!hideNav" class="app-header">
+    <header v-show="headerShown" class="app-header">
       <div class="who">
         <div class="who-text"><strong>{{ pageTitle }}</strong></div>
       </div>
@@ -16,7 +16,7 @@
       </div>
     </header>
     <RouterView v-slot="{ Component }">
-      <Transition name="view" mode="out-in">
+      <Transition name="view" mode="out-in" @after-leave="onAfterLeave">
         <component :is="Component" :key="route.path" />
       </Transition>
     </RouterView>
@@ -25,7 +25,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import BottomNav from './components/layout/BottomNav.vue';
 import { useSessionStore } from './stores/session.js';
@@ -37,6 +37,15 @@ const session = useSessionStore();
 const nodes = useNodesStore();
 const hideNav = computed(() => Boolean(route.meta.hideNav));
 
+// header tetap tampil selama halaman lama masih leave, supaya tidak ada lompatan
+const headerShown = ref(true);
+watch(hideNav, (hide) => {
+  if (!hide) headerShown.value = true;
+});
+function onAfterLeave() {
+  if (hideNav.value) headerShown.value = false;
+}
+
 const titles = {
   dashboard: 'Dashboard',
   usage: 'Usage',
@@ -47,6 +56,7 @@ const pageTitle = computed(() => titles[route.name] || '');
 
 let timer = null;
 onMounted(async () => {
+  headerShown.value = !hideNav.value;
   await session.refreshHealth();
   if (session.isAuthed) await session.refreshMe().catch(() => {});
   if (session.isAuthed) await nodes.fetchAll();
@@ -62,8 +72,8 @@ onUnmounted(() => { if (timer) clearInterval(timer); });
 .app.no-nav-pad { padding-bottom: max(24px, env(safe-area-inset-bottom)); }
 .app-header {
   display: flex; align-items: center; justify-content: space-between;
-  min-height: 44px; gap: 10px;
-  margin-bottom: var(--app-gutter);
+  min-height: 36px; gap: 10px;
+  margin-bottom: 12px;
   background: transparent;
 }
 .view > * { animation: rise 420ms cubic-bezier(.22,.61,.36,1) both; }
