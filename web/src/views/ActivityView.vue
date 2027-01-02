@@ -2,17 +2,16 @@
   <div class="view">
     <header class="header">
       <div class="who">
-        <button class="icon-btn glass" type="button" aria-label="Profil" @click="$router.push('/profile')">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/></svg>
-        </button>
         <div class="who-text">
-          <small>Riwayat kejadian</small>
           <strong>Aktivitas</strong>
         </div>
       </div>
       <div class="header-actions">
         <button class="icon-btn glass" type="button" aria-label="Notifikasi" @click="$router.push('/notifications')">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+        </button>
+        <button class="icon-btn glass" type="button" aria-label="Profil" @click="$router.push('/profile')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/></svg>
         </button>
       </div>
     </header>
@@ -28,7 +27,7 @@
       >{{ f.label }}</button>
     </div>
 
-    <div v-if="!filteredGroups.length" class="empty">Belum ada aktivitas. Perintah dan status perangkat akan muncul di sini.</div>
+    <div v-if="!filteredGroups.length" class="empty">Belum ada aktifitas</div>
 
     <template v-for="group in filteredGroups" :key="group.day">
       <div class="sec"><h2>{{ group.day }}</h2><span></span></div>
