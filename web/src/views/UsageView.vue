@@ -1,21 +1,5 @@
 <template>
   <div class="view">
-    <header class="header">
-      <div class="who">
-        <div class="who-text">
-          <strong>Usage</strong>
-        </div>
-      </div>
-      <div class="header-actions">
-        <button class="icon-btn glass" type="button" aria-label="Notifikasi" @click="$router.push('/notifications')">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
-        </button>
-        <button class="icon-btn glass" type="button" aria-label="Profil" @click="$router.push('/profile')">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/></svg>
-        </button>
-      </div>
-    </header>
-
     <div class="seg glass" role="tablist" aria-label="Periode">
       <button
         v-for="p in periods"
@@ -30,30 +14,19 @@
 
     <section class="hero glass" aria-label="Total penggunaan listrik">
       <div class="row">
-        <span class="label">{{ current.label }}</span>
-        <button v-if="selected !== null" type="button" class="delta" @click="pick(null)">{{ live?.slot?.label || 'Memuat…' }} ✕</button>
-        <span v-else class="delta">{{ live?.source === 'db' ? 'Live' : 'Menunggu data' }}</span>
+        <span class="label">{{ displayLabel }}</span>
+        <span class="delta">Live</span>
       </div>
-      <div class="big" style="margin-top:14px"><b>{{ current.total }}</b><span>{{ unit }}</span></div>
-      <div v-if="current.note" class="sub">{{ current.note }}</div>
-      <UsageBars :bars="current.bars" :now-idx="current.nowIdx" :selected="selected" @pick="pick" />
+      <div class="big" style="margin-top:14px"><b>{{ displayTotal }}</b><span>{{ unit }}</span></div>
+      <UsageBars :bars="displayBars" :now-idx="displayNowIdx" :selected="selected" @pick="pick" />
       <div class="axis">
-        <span v-for="(a, i) in current.axis" :key="i">{{ a }}</span>
+        <span v-for="(a, i) in displayAxis" :key="i">{{ a }}</span>
       </div>
       <div class="hr"></div>
       <div class="stats">
-        <div class="stat">
-          <span>Total</span>
-          <b>{{ current.total }} <small>{{ unit }}</small></b>
-        </div>
-        <div class="stat">
-          <span>{{ current.s3l }}</span>
-          <b>{{ current.s3 }} <small>{{ unit }}</small></b>
-        </div>
-        <div class="stat">
-          <span>Est. biaya</span>
-          <b>{{ current.cost }}</b>
-        </div>
+        <div class="stat"><span>Total</span><b>{{ displayTotal }} <small>{{ unit }}</small></b></div>
+        <div class="stat"><span>{{ displayS3l }}</span><b>{{ displayS3 }} <small>{{ unit }}</small></b></div>
+        <div class="stat"><span>Est. biaya</span><b>{{ displayCost }}</b></div>
       </div>
     </section>
 
@@ -99,6 +72,15 @@ const periods = [
 const live = ref(null);
 const selected = ref(null);
 
+const displayTotal = ref('0');
+const displayS3 = ref('0');
+const displayCost = ref('—');
+const displayLabel = ref('Total hari ini');
+const displayS3l = ref('Rata-rata/jam');
+const displayBars = ref(Array(24).fill(4));
+const displayAxis = ref(['00', '06', '12', '18', '24']);
+const displayNowIdx = ref(new Date().getHours());
+
 function fmtKwh(n) {
   const v = Number(n) || 0;
   const abs = Math.abs(v);
@@ -115,9 +97,9 @@ function duration(sec) {
 }
 
 const labels = {
-  day: { label: 'Total hari ini', axis: ['00', '06', '12', '18', '24'], unit: 'jam' },
-  week: { label: 'Total minggu ini', axis: ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'], unit: 'hari' },
-  month: { label: 'Total 30 hari', axis: ['1', '8', '15', '22', '30'], unit: 'hari' },
+  day: { label: 'Total hari ini', axis: ['00', '06', '12', '18', '24'], unit: 'jam', n: 24 },
+  week: { label: 'Total minggu ini', axis: ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'], unit: 'hari', n: 7 },
+  month: { label: 'Total 30 hari', axis: ['1', '8', '15', '22', '30'], unit: 'hari', n: 30 },
 };
 
 const isDaily = computed(() => period.value === 'day' || selected.value !== null);
@@ -125,28 +107,24 @@ const unit = computed(() => (isDaily.value ? 'Wh' : 'kWh'));
 const fmtEnergy = (kwh) => (isDaily.value ? fmtWh(kwh) : fmtKwh(kwh));
 const daysElapsed = () => (period.value === 'week' ? ((new Date().getDay() + 6) % 7) + 1 : 30);
 
-const current = computed(() => {
-  const d = live.value || {};
+function buildCurrent(d) {
   const meta = labels[period.value];
-  const bars = Array.isArray(d.bars) && d.bars.length ? d.bars.map((h) => Number(h) || 0) : [];
-  const total = Number(d.totalKwh) || 0;
-  const slot = selected.value !== null ? d.slot : null;
-  const slots = slot
-    ? (period.value === 'day' ? 1 : slot.hours)
-    : period.value === 'day' ? new Date().getHours() + 1 : daysElapsed();
+  const bars = Array.isArray(d?.bars) && d.bars.length ? d.bars.map((h) => Number(h) || 0) : Array(meta.n).fill(0);
+  const total = Number(d?.totalKwh) || 0;
+  const slots = period.value === 'day' ? new Date().getHours() + 1 : daysElapsed();
   const avg = slots ? total / slots : 0;
   return {
-    label: slot ? `Total ${period.value === 'day' ? 'jam ' : ''}${slot.label}` : meta.label,
+    label: meta.label,
     total: fmtEnergy(total),
-    cost: d.source === 'db' ? rupiahSingkat(d.totalCostValue) : '—',
-    note: d.source === 'db' ? '' : 'Belum ada data',
-    bars: bars.length ? bars : Array(period.value === 'day' ? 24 : period.value === 'week' ? 7 : 30).fill(0),
+    cost: d?.source === 'db' ? rupiahSingkat(d.totalCostValue) : '—',
+    bars: bars.length ? bars : Array(meta.n).fill(0),
     nowIdx: period.value === 'day' ? new Date().getHours() : (period.value === 'week' ? daysElapsed() - 1 : 29),
-    axis: d.axis?.length ? d.axis : meta.axis,
-    s3l: `Rata-rata/${slot ? 'jam' : meta.unit}`,
+    axis: d?.axis?.length ? d.axis : meta.axis,
+    s3l: `Rata-rata/${meta.unit}`,
     s3: fmtEnergy(avg),
+    n: meta.n,
   };
-});
+}
 
 const usageRows = computed(() => {
   const devs = live.value?.devices || [];
@@ -159,7 +137,48 @@ const usageRows = computed(() => {
   }));
 });
 
-async function load() {
+function animateTo(target) {
+  const steps = 12;
+  let i = 0;
+  const fromBars = displayBars.value.slice();
+  const toBars = target.bars.slice();
+  const fromN = fromBars.length;
+  const toN = toBars.length;
+  const timer = setInterval(() => {
+    i += 1;
+    const t = i / steps;
+    const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    if (t <= 0.45) {
+      const k = t / 0.45;
+      displayBars.value = fromBars.map((v) => Math.max(4, v * (1 - k)));
+      displayTotal.value = fmtEnergy(0);
+      displayS3.value = fmtEnergy(0);
+    } else {
+      if (displayBars.value.length !== toN) {
+        displayBars.value = Array(toN).fill(4);
+        displayAxis.value = target.axis;
+        displayNowIdx.value = target.nowIdx;
+      }
+      const k = (t - 0.45) / 0.55;
+      displayBars.value = toBars.map((v) => Math.max(4, v * k));
+      displayTotal.value = target.total;
+      displayS3.value = target.s3;
+    }
+    if (i >= steps) {
+      clearInterval(timer);
+      displayBars.value = toBars.map((v) => Math.max(4, v));
+      displayTotal.value = target.total;
+      displayS3.value = target.s3;
+      displayCost.value = target.cost;
+      displayLabel.value = target.label;
+      displayS3l.value = target.s3l;
+      displayAxis.value = target.axis;
+      displayNowIdx.value = target.nowIdx;
+    }
+  }, 28);
+}
+
+async function load(animate = false) {
   const asked = period.value;
   const askedSlot = selected.value;
   let data;
@@ -170,24 +189,36 @@ async function load() {
   }
   if (asked !== period.value || askedSlot !== selected.value) return;
   live.value = data;
+  const built = buildCurrent(data);
+  if (animate) animateTo(built);
+  else {
+    displayTotal.value = built.total;
+    displayS3.value = built.s3;
+    displayCost.value = built.cost;
+    displayLabel.value = built.label;
+    displayS3l.value = built.s3l;
+    displayBars.value = built.bars.map((v) => Math.max(4, v));
+    displayAxis.value = built.axis;
+    displayNowIdx.value = built.nowIdx;
+  }
 }
 
 function pick(i) {
   selected.value = i;
-  load();
+  load(false);
 }
 
 function setPeriod(id) {
+  if (id === period.value) return;
   period.value = id;
   selected.value = null;
-  live.value = null;
-  load();
+  load(true);
 }
 
 let refreshTimer = null;
 onMounted(() => {
-  load();
-  refreshTimer = setInterval(load, 15_000);
+  load(false);
+  refreshTimer = setInterval(() => load(false), 15_000);
 });
 onUnmounted(() => clearInterval(refreshTimer));
 </script>
