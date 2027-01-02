@@ -7,6 +7,11 @@
         </button>
         <div class="who-text"><small>{{ nodeId }}</small><strong>Node</strong></div>
       </div>
+      <div class="header-actions">
+        <button class="icon-btn glass" type="button" aria-label="Ubah nama node" @click="openRename">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        </button>
+      </div>
     </header>
 
     <section class="hero glass" :class="{ offline: !node?.online }">
@@ -50,12 +55,24 @@
     <p style="margin:8px 16px 0;font-size:12px;color:var(--color-fg-muted)">Node akan hilang dari akun kamu dan bisa di-claim orang lain.</p>
 
     <p v-if="msg" style="text-align:center;font-size:13px;color:var(--color-fg-muted);margin-top:12px">{{ msg }}</p>
+
+    <BottomSheet v-model="sheetOpen" title="Ubah nama node" :subtitle="`ID teknis: ${nodeId}`">
+      <div class="field">
+        <label>Nama tampilan</label>
+        <div class="field-box claim-field"><input v-model="draftName" type="text" maxlength="64" placeholder="Contoh: Node Taman" /></div>
+      </div>
+      <template #actions>
+        <button class="btn-primary" type="button" :disabled="busy" @click="saveRename">{{ busy ? 'Menyimpan…' : 'Simpan' }}</button>
+        <button class="btn-glass glass" type="button" @click="sheetOpen = false">Batal</button>
+      </template>
+    </BottomSheet>
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import BottomSheet from '../components/ui/BottomSheet.vue';
 import { useNodesStore } from '../stores/nodes.js';
 import { api } from '../api/client.js';
 
@@ -67,8 +84,29 @@ const nodeId = computed(() => String(route.params.nodeId || ''));
 const node = computed(() => nodes.list.find((n) => n.id === nodeId.value));
 const busy = ref(false);
 const msg = ref('');
+const sheetOpen = ref(false);
+const draftName = ref('');
 
 onMounted(() => { nodes.fetchAll(); });
+
+function openRename() {
+  draftName.value = node.value?.name && node.value.name !== nodeId.value ? node.value.name : '';
+  sheetOpen.value = true;
+}
+
+async function saveRename() {
+  const name = draftName.value.trim();
+  if (!name) return;
+  busy.value = true;
+  try {
+    await nodes.renameNode(nodeId.value, name);
+    sheetOpen.value = false;
+  } catch (e) {
+    msg.value = e.message || 'Gagal rename';
+  } finally {
+    busy.value = false;
+  }
+}
 
 async function confirmUnclaim() {
   if (!confirm(`Putus node ${nodeId.value} dari akun kamu?`)) return;
@@ -85,3 +123,10 @@ async function confirmUnclaim() {
   }
 }
 </script>
+
+<style scoped>
+.claim-field {
+  border: 1px solid var(--color-fg-muted);
+  background: transparent;
+}
+</style>
