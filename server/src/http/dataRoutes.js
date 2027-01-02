@@ -7,7 +7,6 @@ import { usageRange, fillBuckets, slotRange } from '../services/usagePeriod.js';
 const TARIFF = Number(process.env.DEFAULT_TARIFF_PER_KWH || 1444.7);
 const TZ = Number(process.env.TZ_OFFSET_MINUTES || 420) * 60;
 
-/** 12 W · 5 menit ≈ 0,001 kWh — butuh 3–4 desimal agar terasa realtime */
 function fmtKwh(n) {
   const v = Number(n) || 0;
   const abs = Math.abs(v);
@@ -31,6 +30,19 @@ function formatTime(ts) {
     timeZone: 'Asia/Jakarta',
   });
 }
+
+async function getUserNodeIds(userId) {
+  if (!isDbAvailable() || !userId) return [];
+  const homes = await query('SELECT home_id FROM home_members WHERE user_id = ?', [userId]);
+  if (!homes?.length) return [];
+  const ids = homes.map((h) => h.home_id);
+  const nodes = await query(
+    `SELECT id FROM nodes WHERE home_id IN (${ids.map(() => '?').join(',')})`,
+    ids,
+  );
+  return (nodes || []).map((n) => n.id);
+}
+
 export function registerDataRoutes(app, { config }) {
   const authGuard = createAuthGuard(config);
 
@@ -42,7 +54,6 @@ export function registerDataRoutes(app, { config }) {
       const now = Math.floor(Date.now() / 1000);
       const range = usageRange(period, now, TZ);
       const { from } = range;
-      // kalau satu bar diklik, total & perangkat dihitung untuk bar itu saja
       const slot = slotRange(range, req.query.slot, now, TZ);
 
       if (!isDbAvailable()) {
@@ -60,12 +71,16 @@ export function registerDataRoutes(app, { config }) {
         };
       }
 
-      // tarif dari halaman Pengaturan; fallback ke .env
       let tariff = TARIFF;
       if (req.auth?.userId) {
         const s = await query('SELECT tariff_per_kwh FROM user_settings WHERE user_id = ?', [req.auth.userId]);
         tariff = Number(s?.[0]?.tariff_per_kwh) || TARIFF;
       }
+
+      const nodeIds = req.auth?.type === 'api' ? null : await getUserNodeIds(req.auth?.userId);
+      const nodeFilter = nodeIds && nodeIds.length
+        ? `AND d.node_id IN (${nodeIds.map(() => '?').join(',')})`
+        : nodeIds ? 'AND 1=0' : '';
 
       const byDev =
         (await query(
@@ -76,9 +91,10 @@ export function registerDataRoutes(app, { config }) {
            LEFT JOIN telemetry_hourly t
              ON t.node_id = d.node_id AND t.device_id = d.device_id
              AND t.hour_start >= ? AND t.hour_start < ?
+           WHERE 1=1 ${nodeFilter}
            GROUP BY d.node_id, d.device_id, d.name, n.name
            ORDER BY kwh DESC, on_s DESC`,
-          [slot ? slot.from : from, slot ? slot.to : now + 1],
+          [slot ? slot.from : from, slot ? slot.to : now + 1, ...(nodeIds || [])],
         )) || [];
 
       const total = byDev.reduce((s, r) => s + Number(r.kwh || 0), 0);
@@ -97,11 +113,14 @@ export function registerDataRoutes(app, { config }) {
         };
       });
 
+      const hourFilter = nodeIds && nodeIds.length
+        ? `AND node_id IN (${nodeIds.map(() => '?').join(',')})`
+        : nodeIds ? 'AND 1=0' : '';
       const hourly =
         (await query(
           `SELECT hour_start, SUM(kwh) AS kwh FROM telemetry_hourly
-           WHERE hour_start >= ? GROUP BY hour_start`,
-          [from],
+           WHERE hour_start >= ? ${hourFilter} GROUP BY hour_start`,
+          [from, ...(nodeIds || [])],
         )) || [];
       const bars = fillBuckets(hourly, range);
       const maxB = Math.max(...bars, 0.001);
@@ -126,16 +145,20 @@ export function registerDataRoutes(app, { config }) {
       const now = Math.floor(Date.now() / 1000);
       if (!isDbAvailable()) return { ok: true, source: 'memory', items: [], alerts: [] };
 
+      const nodeIds = req.auth?.type === 'api' ? null : await getUserNodeIds(req.auth?.userId);
+      const nf = nodeIds && nodeIds.length
+        ? `AND node_id IN (${nodeIds.map(() => '?').join(',')})`
+        : nodeIds ? 'AND 1=0' : '';
+
       const { from: dayStart } = usageRange('day', now, TZ);
       const { from: monthStart } = usageRange('thismonth', now, TZ);
       const sum = async (a, b) => {
         const r = await query(
-          'SELECT COALESCE(SUM(kwh), 0) AS kwh FROM telemetry_hourly WHERE hour_start >= ? AND hour_start < ?',
-          [a, b],
+          `SELECT COALESCE(SUM(kwh), 0) AS kwh FROM telemetry_hourly WHERE hour_start >= ? AND hour_start < ? ${nf}`,
+          [a, b, ...(nodeIds || [])],
         );
         return Number(r?.[0]?.kwh || 0);
       };
-      // hanya jam yang sudah penuh, supaya perbandingannya adil
       const thisHour = hourStart(now);
 
       let target = 300;
@@ -156,13 +179,16 @@ export function registerDataRoutes(app, { config }) {
         { dayStart, now },
       );
 
+      const actFilter = nodeIds && nodeIds.length
+        ? `AND a.node_id IN (${nodeIds.map(() => '?').join(',')})`
+        : nodeIds ? 'AND 1=0' : '';
       const rows =
         (await query(
           `SELECT a.id, a.node_id, a.occurred_at, a.event_kind, n.name
            FROM activity_log a LEFT JOIN nodes n ON n.id = a.node_id
-           WHERE a.event_kind IN ('came_online', 'went_offline') AND a.occurred_at >= ?
+           WHERE a.event_kind IN ('came_online', 'went_offline') AND a.occurred_at >= ? ${actFilter}
            ORDER BY a.occurred_at DESC LIMIT 50`,
-          [now - 7 * 86400],
+          [now - 7 * 86400, ...(nodeIds || [])],
         )) || [];
       const events = rows.map((r) => ({
         id: `ev-${r.id}`,
@@ -182,7 +208,11 @@ export function registerDataRoutes(app, { config }) {
         return { ok: true, source: 'memory', items: [] };
       }
 
-      // hanya jenis yang relevan; catatan lama (perintah/nyala otomatis) tidak ikut
+      const nodeIds = req.auth?.type === 'api' ? null : await getUserNodeIds(req.auth?.userId);
+      const actFilter = nodeIds && nodeIds.length
+        ? `AND a.node_id IN (${nodeIds.map(() => '?').join(',')})`
+        : nodeIds ? 'AND 1=0' : '';
+
       const rows =
         (await query(
           `SELECT a.id, a.node_id, a.occurred_at, a.event_kind, a.payload_json,
@@ -190,9 +220,9 @@ export function registerDataRoutes(app, { config }) {
            FROM activity_log a
            LEFT JOIN nodes n ON n.id = a.node_id
            LEFT JOIN devices d ON d.node_id = a.node_id AND d.device_id = a.device_id
-           WHERE a.event_kind IN (${ACTIVITY_KINDS.map(() => '?').join(',')})
+           WHERE a.event_kind IN (${ACTIVITY_KINDS.map(() => '?').join(',')}) ${actFilter}
            ORDER BY a.occurred_at DESC, a.id DESC LIMIT ${limit}`,
-          ACTIVITY_KINDS,
+          [...ACTIVITY_KINDS, ...(nodeIds || [])],
         )) || [];
 
       const items = rows.map((r) => {
