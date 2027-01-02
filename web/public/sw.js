@@ -1,4 +1,4 @@
-const CACHE = 'dewa-iot-v3';
+const CACHE = 'dewa-iot-v4';
 const PRECACHE = ['/', '/index.html'];
 
 self.addEventListener('install', (e) => {

@@ -75,6 +75,7 @@ import { useRoute, useRouter } from 'vue-router';
 import BottomSheet from '../components/ui/BottomSheet.vue';
 import { useNodesStore } from '../stores/nodes.js';
 import { api } from '../api/client.js';
+import { showConfirm, showAlert } from '../ui/dialog.js';
 
 const route = useRoute();
 const router = useRouter();
@@ -109,7 +110,14 @@ async function saveRename() {
 }
 
 async function confirmUnclaim() {
-  if (!confirm(`Putus node ${nodeId.value} dari akun kamu?`)) return;
+  const ok = await showConfirm({
+    title: 'Putus node',
+    message: `Node ${nodeId.value} akan lepas dari akun kamu dan bisa di-claim orang lain.`,
+    confirmText: 'Putus',
+    cancelText: 'Batal',
+    danger: true,
+  });
+  if (!ok) return;
   busy.value = true;
   msg.value = '';
   try {
@@ -117,7 +125,7 @@ async function confirmUnclaim() {
     await nodes.fetchAll();
     router.replace('/settings');
   } catch (e) {
-    msg.value = e.message || 'Gagal putus';
+    await showAlert(e.message || 'Gagal putus', 'Gagal');
   } finally {
     busy.value = false;
   }

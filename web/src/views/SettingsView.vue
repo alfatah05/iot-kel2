@@ -112,6 +112,7 @@ import BottomSheet from '../components/ui/BottomSheet.vue';
 import { useSessionStore } from '../stores/session.js';
 import { useNodesStore } from '../stores/nodes.js';
 import { api } from '../api/client.js';
+import { showAlert } from '../ui/dialog.js';
 
 const session = useSessionStore();
 const nodes = useNodesStore();
@@ -226,7 +227,7 @@ async function saveSheet() {
       : e.data?.err === 'pin_not_ready' ? 'PIN belum diterima dari node, nyalakan node dulu'
       : e.data?.err === 'node_not_seen' ? 'Node belum pernah online'
       : e.message || 'Gagal';
-    alert(msg);
+    await showAlert(msg, 'Gagal');
   } finally {
     busy.value = false;
   }

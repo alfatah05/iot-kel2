@@ -2,7 +2,7 @@
   <div class="glow a" aria-hidden="true"></div>
   <div class="glow b" aria-hidden="true"></div>
   <div class="app" :class="{ 'no-nav-pad': hideNav }">
-    <header v-show="headerShown" class="app-header">
+    <header v-show="showHeader" class="app-header">
       <div class="who">
         <div class="who-text"><strong>{{ pageTitle }}</strong></div>
       </div>
@@ -22,12 +22,14 @@
     </RouterView>
   </div>
   <BottomNav v-if="!hideNav" />
+  <AppDialog />
 </template>
 
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import BottomNav from './components/layout/BottomNav.vue';
+import AppDialog from './components/ui/AppDialog.vue';
 import { useSessionStore } from './stores/session.js';
 import { useNodesStore } from './stores/nodes.js';
 
@@ -36,14 +38,20 @@ const router = useRouter();
 const session = useSessionStore();
 const nodes = useNodesStore();
 const hideNav = computed(() => Boolean(route.meta.hideNav));
+const isPublic = computed(() => Boolean(route.meta.public));
 
-// header tetap tampil selama halaman lama masih leave, supaya tidak ada lompatan
-const headerShown = ref(true);
+// header utama tetap selama halaman lama keluar, kecuali halaman login
+const headerShown = ref(!route.meta.hideNav && !route.meta.public);
+const showHeader = computed(() => {
+  if (isPublic.value) return false;
+  if (!hideNav.value) return true;
+  return headerShown.value;
+});
 watch(hideNav, (hide) => {
-  if (!hide) headerShown.value = true;
+  if (!hide && !isPublic.value) headerShown.value = true;
 });
 function onAfterLeave() {
-  if (hideNav.value) headerShown.value = false;
+  if (hideNav.value || isPublic.value) headerShown.value = false;
 }
 
 const titles = {
@@ -56,7 +64,7 @@ const pageTitle = computed(() => titles[route.name] || '');
 
 let timer = null;
 onMounted(async () => {
-  headerShown.value = !hideNav.value;
+  headerShown.value = !hideNav.value && !isPublic.value;
   await session.refreshHealth();
   if (session.isAuthed) await session.refreshMe().catch(() => {});
   if (session.isAuthed) await nodes.fetchAll();

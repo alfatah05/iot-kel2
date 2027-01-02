@@ -112,6 +112,7 @@ import { api } from '../api/client.js';
 import { fmtWh } from '../utils/energi.js';
 import { useSessionStore } from '../stores/session.js';
 import { useNodesStore } from '../stores/nodes.js';
+import { showAlert } from '../ui/dialog.js';
 
 const router = useRouter();
 const session = useSessionStore();
@@ -258,7 +259,7 @@ async function onToggle(d) {
     await nodes.toggleDevice(d.nodeId, d.devId, next);
   } catch (e) {
     await nodes.fetchAll();
-    alert(e.message || 'Gagal kirim perintah');
+    await showAlert(e.message || 'Gagal kirim perintah', 'Perintah gagal');
   } finally {
     busyMap.value = { ...busyMap.value, [d.key]: false };
   }
