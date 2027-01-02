@@ -1,4 +1,4 @@
-const CACHE = 'iot-monitor-v2';
+const CACHE = 'dewa-iot-v3';
 const PRECACHE = ['/', '/index.html'];
 
 self.addEventListener('install', (e) => {
