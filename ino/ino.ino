@@ -1,76 +1,66 @@
 /*
- * iot-kel2 ESP32-C3 — FW 0.5.0
- * Multi-jadwal, bypass, dimming (TRIAC + opto), fade, PIR
- * SAFE_MODE=1: semua output hanya Serial (pakai data real dari app)
- * SAFE_MODE=0: hardware aktif (opto trigger TRIAC + baca H11AA1)
- * Butuh file root_ca.h di folder yang sama.
+ * iot-kel2 ESP32-C3 — FW 0.7.0
+ * Multi-jadwal (tersimpan di flash), bypass, dimming phase-control, fade, PIR
  *
- * CLAIM_PIN: PIN untuk claim node di web. Hanya orang yang flash firmware ini yang tahu.
- * Node tidak mengirim PIN ke broker. User memasukkan PIN yang sama di Settings → Claim node.
+ * Jaringan diurus library src/DewaIoT; file ini hanya logika lampu.
+ * Data yang dipakai callback library diakses di dalam dewa.lock()/unlock().
+ *
+ * SAFE_MODE=1: output hanya Serial. SAFE_MODE=0: hardware aktif.
+ * Butuh: root_ca.h, secrets.h, dimmer.h di folder yang sama.
  */
-#include <WiFi.h>
-#include <WiFiClientSecure.h>
-#include <PubSubClient.h>
+#include "src/DewaIoT/DewaIoT.h"
+#include <Preferences.h>
 #include <time.h>
 #include <string.h>
-#include <ctype.h>
 #include "root_ca.h"
-
-const char* WIFI_SSID = "OXXY HOME";
-const char* WIFI_PASS = "Pemalang";
-const char* NODE_ID = "lampu1";
-const char* DEV_ID = "lampu";
-const char* FW_VERSION = "0.5.0";
-const char* MQTT_HOST = "dewa.nbil.my.id";
-const int MQTT_PORT = 8883;
-const char* MQTT_USER = "iotadmin";
-const char* MQTT_PASS = "12345678";
-
-// PIN untuk claim node di web. Ganti sebelum flash.
-const char* CLAIM_PIN = "123456";
+#include "secrets.h"
 
 #define SAFE_MODE 1
 #define MQTT_VERIFY_CA 1
 #define SIMULATE_MOTION_MS 0
-#define MAX_SCHEDULES 6
+#define MAX_SCHEDULES DEWA_MAX_SCHEDULES
 
 // Pin hardware (sesuaikan dengan board kamu)
-const int PIN_OPTO = 4;       // trigger optocoupler → gate TRIAC
-const int PIN_ZC = 6;         // output H11AA1 (zero-cross feedback)
+const int PIN_OPTO = 4;       // ke optocoupler random-phase (MOC3021/3023/3052) → gate TRIAC
+const int PIN_ZC = 6;         // output H11AA1 (zero-cross)
 const int PIN_PIR = 5;        // PIR sensor
 const bool OPTO_ACTIVE_HIGH = true;
 
-const char* MQTT_BASE = "iot";
-const uint32_t TELEMETRY_MS = 15000;
-const int TZ_OFFSET_S = 7 * 3600;
+#include "dimmer.h"
+
+const char* NODE_ID = "ESP32C30001";
+const char* DEV_ID = "lampu";
+const char* FW_VERSION = "0.7.0";
+const int MQTT_PORT = 8883;
 
 struct Schedule { uint16_t onMin; uint16_t offMin; bool enabled; bool used; };
+// Semua yang disimpan ke flash
+struct Saved {
+  Schedule schedules[MAX_SCHEDULES];
+  uint16_t holdS;
+  float ratedWatt;
+  uint8_t brightness;
+  uint16_t fadeMs;
+};
+
 Schedule schedules[MAX_SCHEDULES];
 uint8_t scheduleCount = 1;
 uint16_t holdS = 60;
 float ratedWatt = 12.0f;
 
-// Dimming
-uint8_t targetBrightness = 100;   // 0-100 %
+uint8_t targetBrightness = 100;
 uint8_t currentBrightness = 0;
-uint16_t fadeMs = 0;              // 0 = langsung, >0 = durasi fade
+uint16_t fadeMs = 0;
 bool fading = false;
 uint32_t fadeStartMs = 0;
-uint8_t fadeFrom = 0;
-uint8_t fadeTo = 0;
+uint8_t fadeFrom = 0, fadeTo = 0;
 
-WiFiClientSecure tlsClient;
-PubSubClient mqtt(tlsClient);
-char tTelemetry[64], tStatus[64], tCmd[64], tAck[64], tConfig[64];
-
-bool manualMode = false;
-bool manualOn = false;
-bool lampOn = false;
-bool motionNow = false;
-bool everMotion = false;
-bool dirty = true;
-uint32_t lastMotionMs = 0, seqNo = 0, lastTelemetryMs = 0;
-uint32_t lastMqttTryMs = 0, lastWifiTryMs = 0, lastSimMotionMs = 0;
+DewaIoT dewa;
+Preferences prefs;
+bool manualMode = false, manualOn = false, lampOn = false;
+bool motionNow = false, everMotion = false;
+bool saveNeeded = false;  // config perlu ditulis ke flash
+uint32_t lastMotionMs = 0, lastSimMotionMs = 0;
 uint32_t totalOnMs = 0, onSinceMs = 0;
 bool onTimerActive = false;
 
@@ -79,6 +69,49 @@ void defaultSchedules() {
   scheduleCount = 1;
   for (int i = 1; i < MAX_SCHEDULES; i++) schedules[i].used = false;
 }
+
+// ---------- Flash (NVS) ----------
+void snapshotSettings(Saved& s) {
+  memset(&s, 0, sizeof(s));
+  for (int i = 0; i < MAX_SCHEDULES; i++) {
+    s.schedules[i].onMin = schedules[i].onMin;
+    s.schedules[i].offMin = schedules[i].offMin;
+    s.schedules[i].enabled = schedules[i].enabled;
+    s.schedules[i].used = schedules[i].used;
+  }
+  s.holdS = holdS; s.ratedWatt = ratedWatt;
+  s.brightness = targetBrightness; s.fadeMs = fadeMs;
+}
+void loadSettings() {
+  Saved s;
+  if (prefs.getBytesLength("cfg") != sizeof(s)) return;
+  prefs.getBytes("cfg", &s, sizeof(s));
+  scheduleCount = 0;
+  for (int i = 0; i < MAX_SCHEDULES; i++) {
+    schedules[i] = s.schedules[i];
+    if (schedules[i].used) scheduleCount++;
+  }
+  holdS = s.holdS; ratedWatt = s.ratedWatt;
+  targetBrightness = s.brightness; fadeMs = s.fadeMs;
+  Serial.println("config dimuat dari flash");
+}
+void saveSettingsIfNeeded() {
+  Saved now, old;
+  dewa.lock();
+  bool need = saveNeeded; saveNeeded = false;
+  if (need) snapshotSettings(now);
+  dewa.unlock();
+  if (!need) return;
+  // config retained datang tiap reconnect; tulis hanya kalau beda (hemat flash)
+  if (prefs.getBytesLength("cfg") == sizeof(old)) {
+    prefs.getBytes("cfg", &old, sizeof(old));
+    if (memcmp(&old, &now, sizeof(now)) == 0) return;
+  }
+  prefs.putBytes("cfg", &now, sizeof(now));
+  Serial.println("config disimpan ke flash");
+}
+
+// ---------- Logika lampu ----------
 bool timeSynced() { return time(nullptr) > 1700000000; }
 int nowMinutes() {
   time_t t = time(nullptr); struct tm tmv; localtime_r(&t, &tmv);
@@ -90,7 +123,7 @@ bool windowMatch(uint16_t onM, uint16_t offM, int n) {
   return n >= onM || n < offM;
 }
 bool inAnySchedule() {
-  if (!timeSynced()) return true;
+  if (!timeSynced()) return true;  // belum tahu jam: PIR tetap berfungsi
   int n = nowMinutes(); bool any = false;
   for (int i = 0; i < MAX_SCHEDULES; i++) {
     if (!schedules[i].used || !schedules[i].enabled) continue;
@@ -117,296 +150,119 @@ uint32_t currentOnMs() {
   return t;
 }
 
-// Hardware: set brightness 0-100. SAFE_MODE hanya Serial.
 void hwSetBrightness(uint8_t pct) {
-  if (pct > 100) pct = 100;
 #if SAFE_MODE
-  Serial.printf("[SAFE] brightness=%u%% fade=%ums (opto GPIO%d, zc GPIO%d)\n",
-                pct, fadeMs, PIN_OPTO, PIN_ZC);
+  if (!fading) Serial.printf("[SAFE] brightness=%u%%\n", pct);
 #else
-  // Phase-control sederhana: duty via delay setelah zero-cross (skeleton)
-  // Untuk produksi, ganti dengan interrupt zero-cross + timer.
-  if (pct == 0) {
-    digitalWrite(PIN_OPTO, OPTO_ACTIVE_HIGH ? LOW : HIGH);
-  } else if (pct >= 100) {
-    digitalWrite(PIN_OPTO, OPTO_ACTIVE_HIGH ? HIGH : LOW);
-  } else {
-    // Placeholder phase angle: semakin kecil pct, semakin lama delay setelah ZC
-    // (implementasi nyata butuh ISR pada PIN_ZC)
-    digitalWrite(PIN_OPTO, OPTO_ACTIVE_HIGH ? HIGH : LOW);
-  }
-  Serial.printf("hw brightness=%u%%\n", pct);
+  dimmerSet(pct);
 #endif
 }
 
 void startFade(uint8_t to) {
-  if (fadeMs == 0 || to == currentBrightness) {
-    currentBrightness = to;
-    hwSetBrightness(to);
-    fading = false;
-    return;
-  }
   fadeFrom = currentBrightness;
   fadeTo = to;
   fadeStartMs = millis();
   fading = true;
-  Serial.printf("fade %u%% → %u%% in %ums\n", fadeFrom, fadeTo, fadeMs);
 }
-
+// fade halus (ease in-out), hitungannya aman untuk naik maupun turun
 void updateFade() {
   if (!fading) return;
   uint32_t elapsed = millis() - fadeStartMs;
-  if (elapsed >= fadeMs) {
-    currentBrightness = fadeTo;
-    hwSetBrightness(currentBrightness);
-    fading = false;
-    return;
-  }
-  float t = (float)elapsed / (float)fadeMs;
-  uint8_t val = fadeFrom + (uint8_t)((fadeTo - fadeFrom) * t);
-  if (val != currentBrightness) {
-    currentBrightness = val;
+  int val = fadeTo;
+  if (fadeMs > 0 && elapsed < fadeMs) {
+    float t = (float)elapsed / fadeMs;
+    t = t * t * (3.0f - 2.0f * t);
+    val = fadeFrom + (int)lroundf(((int)fadeTo - (int)fadeFrom) * t);
+  } else fading = false;
+  if (val != currentBrightness || !fading) {
+    currentBrightness = (uint8_t)val;
     hwSetBrightness(currentBrightness);
   }
 }
 
-void applyLamp(bool on) {
-  trackOnTime(on);
-  uint8_t target = on ? targetBrightness : 0;
-  startFade(target);
-}
-
-bool jsonGetStr(const char* json, const char* key, char* out, size_t outLen) {
-  char pat[48]; snprintf(pat, sizeof(pat), "\"%s\"", key);
-  const char* p = strstr(json, pat); if (!p) return false;
-  p = strchr(p + strlen(pat), ':'); if (!p) return false; p++;
-  while (*p == ' ' || *p == '\t') p++;
-  if (*p != '"') return false; p++;
-  size_t i = 0; while (*p && *p != '"' && i + 1 < outLen) out[i++] = *p++;
-  out[i] = 0; return true;
-}
-bool jsonHasTrue(const char* json, const char* key) {
-  char pat[48]; snprintf(pat, sizeof(pat), "\"%s\"", key);
-  const char* p = strstr(json, pat); if (!p) return false;
-  p = strchr(p + strlen(pat), ':'); if (!p) return false; p++;
-  while (*p == ' ' || *p == '\t') p++; return strncmp(p, "true", 4) == 0;
-}
-bool jsonHasFalse(const char* json, const char* key) {
-  char pat[48]; snprintf(pat, sizeof(pat), "\"%s\"", key);
-  const char* p = strstr(json, pat); if (!p) return false;
-  p = strchr(p + strlen(pat), ':'); if (!p) return false; p++;
-  while (*p == ' ' || *p == '\t') p++; return strncmp(p, "false", 5) == 0;
-}
-int jsonGetInt(const char* json, const char* key, int def) {
-  char pat[48]; snprintf(pat, sizeof(pat), "\"%s\"", key);
-  const char* p = strstr(json, pat); if (!p) return def;
-  p = strchr(p + strlen(pat), ':'); if (!p) return def; p++;
-  while (*p == ' ' || *p == '\t') p++; if (*p == '"') p++; return atoi(p);
-}
-float jsonGetFloat(const char* json, const char* key, float def) {
-  char pat[48]; snprintf(pat, sizeof(pat), "\"%s\"", key);
-  const char* p = strstr(json, pat); if (!p) return def;
-  p = strchr(p + strlen(pat), ':'); if (!p) return def; p++;
-  while (*p == ' ' || *p == '\t') p++; return atof(p);
-}
-bool parseHHMM(const char* s, uint16_t& out) {
-  if (!s || strlen(s) < 5 || s[2] != ':') return false;
-  if (!isdigit((unsigned char)s[0]) || !isdigit((unsigned char)s[1]) ||
-      !isdigit((unsigned char)s[3]) || !isdigit((unsigned char)s[4])) return false;
-  int h = (s[0]-'0')*10+(s[1]-'0'), m = (s[3]-'0')*10+(s[4]-'0');
-  if (h > 23 || m > 59) return false; out = h * 60 + m; return true;
-}
-void publishStatus(const char* s) {
-  if (!mqtt.connected()) return;
-  mqtt.publish(tStatus, s, true);
-  Serial.printf(">> status %s\n", s);
-}
-void publishTelemetry() {
-  if (!mqtt.connected()) return;
-  uint32_t onS = currentOnMs() / 1000UL;
-  char buf[420];
-  snprintf(buf, sizeof(buf),
-    "{\"fw\":\"%s\",\"seq\":%lu,\"mode\":\"%s\",\"rssi\":%d,"
-    "\"devs\":[{\"id\":\"%s\",\"on\":%s,\"motion\":%s,\"w\":%.1f,\"on_s\":%lu,"
-    "\"bri\":%u,\"fade\":%u}]}",
-    FW_VERSION, (unsigned long)(++seqNo), manualMode ? "manual" : "auto", (int)WiFi.RSSI(), DEV_ID,
-    lampOn ? "true" : "false", motionNow ? "true" : "false", ratedWatt, (unsigned long)onS,
-    currentBrightness, fadeMs);
-  mqtt.publish(tTelemetry, buf, false);
-  Serial.printf(">> telem on=%d bri=%u fade=%u mode=%s\n", lampOn, currentBrightness, fadeMs, manualMode?"manual":"auto");
-}
-void publishAck(const char* id, bool ok, const char* err = nullptr) {
-  if (!mqtt.connected() || !id || !id[0]) return;
-  char buf[192];
-  if (err) snprintf(buf, sizeof(buf), "{\"id\":\"%s\",\"dev\":\"%s\",\"ok\":%s,\"on\":%s,\"err\":\"%s\"}", id, DEV_ID, ok?"true":"false", lampOn?"true":"false", err);
-  else snprintf(buf, sizeof(buf), "{\"id\":\"%s\",\"dev\":\"%s\",\"ok\":%s,\"on\":%s}", id, DEV_ID, ok?"true":"false", lampOn?"true":"false");
-  mqtt.publish(tAck, buf, false);
-}
-void handleCmdJson(const char* json) {
-  char id[40]={0}, dev[40]={0}, action[16]={0};
-  jsonGetStr(json, "id", id, sizeof(id));
-  if (!jsonGetStr(json, "dev", dev, sizeof(dev))) strncpy(dev, DEV_ID, sizeof(dev)-1);
-  jsonGetStr(json, "action", action, sizeof(action));
-  Serial.printf("<< cmd %s %s\n", action, id);
-  if (strcmp(dev, DEV_ID) != 0) { publishAck(id, false, "unknown_dev"); return; }
-  if (strcmp(action, "set") == 0) {
-    if (jsonHasTrue(json, "on")) { manualMode = true; manualOn = true; }
-    else if (jsonHasFalse(json, "on")) { manualMode = true; manualOn = false; }
-    else { publishAck(id, false, "bad_cmd"); return; }
-  } else if (strcmp(action, "auto") == 0) { manualMode = false; }
-  else { publishAck(id, false, "bad_cmd"); return; }
+// dipanggil dalam lock
+void updateLamp() {
   bool want = desiredLamp();
-  if (want != lampOn) { lampOn = want; applyLamp(lampOn); }
-  publishAck(id, true); dirty = true;
+  if (want == lampOn) return;
+  lampOn = want;
+  trackOnTime(want);
+  startFade(want ? targetBrightness : 0);
+  dewa.publishNow();
 }
-void parseSchedules(const char* json) {
-  const char* p = strstr(json, "\"schedules\"");
-  if (!p) {
-    const char* onp = strstr(json, "\"on\""); const char* offp = strstr(json, "\"off\"");
-    char onStr[8]={0}, offStr[8]={0};
-    if (onp) { const char* q = strchr(onp, ':'); if (q) { q++; while (*q==' '||*q=='"') q++; strncpy(onStr, q, 5); onStr[5]=0; } }
-    if (offp) { const char* q = strchr(offp, ':'); if (q) { q++; while (*q==' '||*q=='"') q++; strncpy(offStr, q, 5); offStr[5]=0; } }
-    uint16_t a,b; if (parseHHMM(onStr,a)&&parseHHMM(offStr,b)) {
-      for (int i=0;i<MAX_SCHEDULES;i++) schedules[i].used=false;
-      schedules[0]={a,b,true,true}; scheduleCount=1;
-      Serial.printf("config legacy sched %s-%s\n", onStr, offStr);
-    }
-    return;
-  }
-  for (int i=0;i<MAX_SCHEDULES;i++) schedules[i].used=false;
-  scheduleCount=0; const char* cur=p;
-  while (scheduleCount < MAX_SCHEDULES) {
-    const char* onKey = strstr(cur, "\"on\""); if (!onKey) break;
-    const char* offKey = strstr(onKey+4, "\"off\""); if (!offKey) break;
-    char onStr[8]={0}, offStr[8]={0};
-    const char* q = strchr(onKey, ':'); if (q) { q++; while (*q==' '||*q=='"') q++; strncpy(onStr,q,5); onStr[5]=0; }
-    q = strchr(offKey, ':'); if (q) { q++; while (*q==' '||*q=='"') q++; strncpy(offStr,q,5); offStr[5]=0; }
-    uint16_t a,b; if (!parseHHMM(onStr,a)||!parseHHMM(offStr,b)) { cur=offKey+4; continue; }
-    bool en=true;
-    const char* nextOn = strstr(offKey+4, "\"on\"");
-    const char* enKey = strstr(onKey, "\"enabled\"");
-    if (!enKey || (nextOn && enKey>nextOn)) enKey = strstr(onKey, "\"en\"");
-    if (enKey && (!nextOn || enKey < nextOn)) {
-      const char* v = strchr(enKey, ':');
-      if (v) { v++; while (*v==' ') v++; if (strncmp(v,"false",5)==0 || *v=='0') en=false; }
-    }
-    int idx = scheduleCount++;
-    schedules[idx]={a,b,en,true};
-    Serial.printf("config sched[%d] %s-%s en=%d\n", idx, onStr, offStr, en);
-    cur = offKey+4;
-  }
-  if (scheduleCount==0) defaultSchedules();
-}
-void handleConfigJson(const char* json) {
-  parseSchedules(json);
-  int h = jsonGetInt(json, "hold", -1);
-  if (h >= 5 && h <= 3600) { holdS = (uint16_t)h; Serial.printf("config hold=%ds\n", holdS); }
-  float w = jsonGetFloat(json, "watt", -1);
-  if (w > 0 && w < 5000) { ratedWatt = w; Serial.printf("config watt=%.1f\n", ratedWatt); }
 
-  int bri = jsonGetInt(json, "brightness", -1);
-  if (bri >= 0 && bri <= 100) {
-    targetBrightness = (uint8_t)bri;
-    Serial.printf("config brightness=%u%%\n", targetBrightness);
+// ---------- Callback dari library (sudah di-lock) ----------
+void handleCommand(const DewaCommand& cmd) {
+  manualMode = !cmd.autoMode;
+  if (manualMode) manualOn = cmd.on;
+  updateLamp();
+}
+void handleConfig(const DewaConfig& cfg) {
+  if (cfg.scheduleCount == 0) defaultSchedules();
+  if (cfg.scheduleCount > 0) {
+    scheduleCount = cfg.scheduleCount;
+    for (int i = 0; i < MAX_SCHEDULES; i++) {
+      bool used = i < cfg.scheduleCount;
+      if (used) schedules[i] = {cfg.schedules[i].onMin, cfg.schedules[i].offMin, cfg.schedules[i].enabled, true};
+      else schedules[i].used = false;
+    }
+  }
+  if (cfg.hold >= 5 && cfg.hold <= 3600) holdS = cfg.hold;
+  if (cfg.watt > 0 && cfg.watt < 5000) ratedWatt = cfg.watt;
+  if (cfg.fadeMs >= 0 && cfg.fadeMs <= 10000) fadeMs = cfg.fadeMs;
+  if (cfg.brightness >= 0 && cfg.brightness <= 100) {
+    targetBrightness = cfg.brightness;
     if (lampOn) startFade(targetBrightness);
   }
-  int fade = jsonGetInt(json, "fadeMs", -1);
-  if (fade >= 0 && fade <= 10000) {
-    fadeMs = (uint16_t)fade;
-    Serial.printf("config fade=%ums\n", fadeMs);
-  }
-  dirty = true;
+  saveNeeded = true;
 }
-void onMessage(char* topic, byte* payload, unsigned int length) {
-  char buf[768];
-  if (length >= sizeof(buf)) length = sizeof(buf)-1;
-  memcpy(buf, payload, length); buf[length]=0;
-  Serial.printf("<< %s\n", topic); Serial.println(buf);
-  if (strcmp(topic, tCmd)==0) handleCmdJson(buf);
-  else if (strcmp(topic, tConfig)==0) handleConfigJson(buf);
+void fillState(DewaState& s) {
+  s.manual = manualMode;
+  s.on = lampOn;
+  s.motion = motionNow;
+  s.watt = ratedWatt;
+  s.onSeconds = currentOnMs() / 1000UL;
+  s.brightness = currentBrightness;
+  s.fadeMs = fadeMs;
 }
-bool connectWiFi() {
-  if (WiFi.status()==WL_CONNECTED) return true;
-  WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(true); WiFi.setTxPower(WIFI_POWER_8_5dBm);
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
-  for (int i=0;i<40 && WiFi.status()!=WL_CONNECTED;i++) { delay(500); Serial.print("."); }
-  Serial.println();
-  if (WiFi.status()!=WL_CONNECTED) return false;
-  Serial.print("WiFi OK "); Serial.println(WiFi.localIP()); return true;
-}
-bool syncTime() {
-  configTime(TZ_OFFSET_S, 0, "time.google.com", "pool.ntp.org", "time.cloudflare.com");
-  for (int i=0;i<40;i++) {
-    if (time(nullptr)>1700000000) return true;
-    delay(1000);
-  }
-  return false;
-}
-void connectMqtt() {
-#if MQTT_VERIFY_CA
-  if (!timeSynced()) return;
-#endif
-  if (mqtt.connect(NODE_ID, MQTT_USER, MQTT_PASS, tStatus, 1, true, "offline")) {
-    Serial.println("MQTT OK");
-    mqtt.subscribe(tCmd, 1); mqtt.subscribe(tConfig, 1);
-    publishStatus("online"); dirty = true;
-  } else Serial.printf("MQTT FAIL %d\n", mqtt.state());
-}
+
 void setup() {
-  Serial.begin(115200); delay(800);
-  Serial.printf("\n=== iot-kel2 FW %s SAFE_MODE=%d NODE=%s ===\n", FW_VERSION, SAFE_MODE, NODE_ID);
-  Serial.printf("CLAIM_PIN=%s  (masukkan ini di web Settings → Claim node)\n", CLAIM_PIN);
-  defaultSchedules();
-#if !SAFE_MODE
+  // paling awal: pastikan lampu mati
   pinMode(PIN_OPTO, OUTPUT);
-  pinMode(PIN_ZC, INPUT);
   digitalWrite(PIN_OPTO, OPTO_ACTIVE_HIGH ? LOW : HIGH);
-#endif
+  Serial.begin(115200);
   pinMode(PIN_PIR, INPUT);
-  applyLamp(false);
-  snprintf(tTelemetry, sizeof(tTelemetry), "%s/%s/telemetry", MQTT_BASE, NODE_ID);
-  snprintf(tStatus, sizeof(tStatus), "%s/%s/status", MQTT_BASE, NODE_ID);
-  snprintf(tCmd, sizeof(tCmd), "%s/%s/cmd", MQTT_BASE, NODE_ID);
-  snprintf(tAck, sizeof(tAck), "%s/%s/ack", MQTT_BASE, NODE_ID);
-  snprintf(tConfig, sizeof(tConfig), "%s/%s/config", MQTT_BASE, NODE_ID);
-#if MQTT_VERIFY_CA
-  tlsClient.setCACert(ROOT_CA);
-#else
-  tlsClient.setInsecure();
+  setenv("TZ", "WIB-7", 1); tzset();
+  defaultSchedules();
+  prefs.begin("lampu", false);
+  loadSettings();
+#if !SAFE_MODE
+  dimmerBegin();
 #endif
-  mqtt.setServer(MQTT_HOST, MQTT_PORT);
-  mqtt.setCallback(onMessage);
-  mqtt.setBufferSize(768);
-  mqtt.setKeepAlive(30);
-  mqtt.setSocketTimeout(5);
-  if (!connectWiFi()) return;
-  syncTime();
-  connectMqtt();
+  Serial.printf("\n=== iot-kel2 FW %s SAFE_MODE=%d NODE=%s ===\n", FW_VERSION, SAFE_MODE, NODE_ID);
+
+  dewa.onCommand(handleCommand);
+  dewa.onConfig(handleConfig);
+  dewa.onState(fillState);
+  dewa.begin({WIFI_SSID, WIFI_PASS, MQTT_HOST, MQTT_PORT, MQTT_USER, MQTT_PASS,
+             NODE_ID, DEV_ID, CLAIM_PIN, FW_VERSION,
+             MQTT_VERIFY_CA ? ROOT_CA : nullptr});
 }
+
 void loop() {
   uint32_t now = millis();
-  if (WiFi.status()!=WL_CONNECTED) {
-    if (now - lastWifiTryMs > 10000) { lastWifiTryMs = now; connectWiFi(); }
-    delay(200); return;
-  }
-  if (!mqtt.connected()) {
-    if (now - lastMqttTryMs > 5000) { lastMqttTryMs = now; connectMqtt(); }
-  } else mqtt.loop();
-
-  updateFade();
-
+  dewa.lock();
+  bool motion;
 #if SIMULATE_MOTION_MS > 0
-  if (now - lastSimMotionMs >= SIMULATE_MOTION_MS) {
-    lastSimMotionMs = now; motionNow = true; lastMotionMs = now; everMotion = true;
-  } else motionNow = false;
+  motion = now - lastSimMotionMs >= SIMULATE_MOTION_MS;
+  if (motion) lastSimMotionMs = now;
 #else
-  motionNow = digitalRead(PIN_PIR)==HIGH;
-  if (motionNow) { lastMotionMs = now; everMotion = true; }
+  motion = digitalRead(PIN_PIR) == HIGH;
 #endif
-  bool want = desiredLamp();
-  if (want != lampOn) { lampOn = want; applyLamp(lampOn); dirty = true; }
-  if (dirty || (now - lastTelemetryMs >= TELEMETRY_MS)) {
-    publishTelemetry(); lastTelemetryMs = now; dirty = false;
-  }
-  delay(20);
+  if (motion) { lastMotionMs = now; everMotion = true; }
+  if (motion != motionNow) { motionNow = motion; dewa.publishNow(); }
+  updateLamp();
+  updateFade();
+  dewa.unlock();
+  saveSettingsIfNeeded();
+  delay(10);
 }

@@ -9,5 +9,6 @@ data/
 # Firmware
 firmware/esp32-node/.pio/
 firmware/esp32-node/include/config.h
+ino/secrets.h
 
 .DS_Store

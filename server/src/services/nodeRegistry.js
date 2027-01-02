@@ -33,6 +33,7 @@ export function createNodeRegistry({
         devs: [],
         deviceNames: {}, // deviceId -> displayName
         config: null,
+        claimHash: null, // sha256(nodeId:pin) dari node, tidak ikut snapshot
         cmds: new Map(),
       };
       nodes.set(nodeId, n);
@@ -129,6 +130,17 @@ export function createNodeRegistry({
       if (!n) return null;
       n.config = cfg;
       return n;
+    },
+
+    setClaimHash(nodeId, hash) {
+      const n = ensure(nodeId);
+      if (!n) return null;
+      n.claimHash = hash;
+      return n;
+    },
+
+    getClaimHash(nodeId) {
+      return nodes.get(nodeId)?.claimHash ?? null;
     },
 
     getConfig(nodeId) {

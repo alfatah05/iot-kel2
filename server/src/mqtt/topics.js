@@ -1,7 +1,7 @@
 import { isValidNodeId } from '../services/nodeRegistry.js';
 import * as dbWriter from '../db/writer.js';
 
-export const KINDS = ['telemetry', 'status', 'ack', 'config'];
+export const KINDS = ['telemetry', 'status', 'ack', 'config', 'claim'];
 const MAX_PAYLOAD = 4096;
 
 export function topicFor(base, nodeId, kind) {
@@ -30,7 +30,7 @@ function num(v) {
 function sanitizeDev(d) {
   if (!d || typeof d !== 'object' || typeof d.id !== 'string' || !d.id || d.id.length > 64) return null;
   const out = { id: d.id };
-  for (const k of ['w', 'v', 'a', 'kwh', 'temp']) {
+  for (const k of ['w', 'v', 'a', 'kwh', 'temp', 'bri', 'fade']) {
     const n = num(d[k]);
     if (n !== undefined) out[k] = n;
   }
@@ -98,6 +98,12 @@ export function handleMessage({ topic, payload, base, registry, log }) {
     log?.info({ nodeId, ack: obj.id, ok: obj.ok }, 'node ack');
     dbWriter.onCmdEvent(nodeId, { id: obj.id, dev: obj.dev ?? sent?.dev, action: sent?.action, on: sent?.on }, obj.ok ? 'ok' : 'failed').catch(() => {});
     return 'ack';
+  }
+
+  if (kind === 'claim') {
+    if (typeof obj.h !== 'string' || !/^[0-9a-f]{64}$/.test(obj.h)) return 'ignored:claim';
+    registry.setClaimHash(nodeId, obj.h);
+    return 'claim';
   }
 
   if (kind === 'config') {

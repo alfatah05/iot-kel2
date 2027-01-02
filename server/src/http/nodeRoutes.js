@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { createAuthGuard } from './authPlugin.js';
 import { query, isDbAvailable } from '../db/pool.js';
 import { logUserActivity } from '../db/writer.js';
 import { configChanges, manualEvent } from '../services/activity.js';
-import { hashPassword, verifyPassword } from '../services/authCrypto.js';
+import { hashPassword } from '../services/authCrypto.js';
 
 const PROTOCOL_VERSION = 2;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -132,27 +133,28 @@ export function registerNodeRoutes(app, { registry, bridge, config }) {
       if (!registry.has(nodeId) && !(await query('SELECT id FROM nodes WHERE id = ?', [nodeId]))?.[0]) {
         return reply.code(404).send({ ok: false, err: 'node_not_seen' });
       }
-      const existing = await query('SELECT home_id, claim_pin_hash FROM nodes WHERE id = ?', [nodeId]);
+      const existing = await query('SELECT home_id FROM nodes WHERE id = ?', [nodeId]);
       const row = existing?.[0];
       if (row?.home_id) {
         return reply.code(409).send({ ok: false, err: 'already_claimed' });
       }
-      const pinHash = row?.claim_pin_hash;
-      if (pinHash && !verifyPassword(pin, pinHash)) {
-        return reply.code(403).send({ ok: false, err: 'bad_pin' });
-      }
+      // PIN dicocokkan dengan hash yang dikirim node sendiri
+      const expected = registry.getClaimHash(nodeId);
+      if (!expected) return reply.code(409).send({ ok: false, err: 'pin_not_ready' });
+      const got = createHash('sha256').update(`${nodeId}:${pin}`).digest('hex');
+      if (got !== expected) return reply.code(403).send({ ok: false, err: 'bad_pin' });
       const homes = await getUserHomeIds(req.auth.userId);
       const homeId = homes[0];
       if (!homeId) {
         return reply.code(400).send({ ok: false, err: 'no_home' });
       }
-      const newHash = pinHash || hashPassword(pin);
+      const newHash = hashPassword(pin);
       await query(
         `INSERT INTO nodes (id, name, home_id, claim_pin_hash, claimed_at, last_status, updated_at)
          VALUES (?, ?, ?, ?, UNIX_TIMESTAMP(), 'offline', UNIX_TIMESTAMP())
          ON DUPLICATE KEY UPDATE
            home_id = VALUES(home_id),
-           claim_pin_hash = COALESCE(claim_pin_hash, VALUES(claim_pin_hash)),
+           claim_pin_hash = VALUES(claim_pin_hash),
            claimed_at = UNIX_TIMESTAMP(),
            updated_at = UNIX_TIMESTAMP()`,
         [nodeId, nodeId, homeId, newHash],

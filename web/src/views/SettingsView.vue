@@ -223,6 +223,7 @@ async function saveSheet() {
   } catch (e) {
     const msg = e.data?.err === 'already_claimed' ? 'Node sudah di-claim orang lain'
       : e.data?.err === 'bad_pin' ? 'PIN salah'
+      : e.data?.err === 'pin_not_ready' ? 'PIN belum diterima dari node, nyalakan node dulu'
       : e.data?.err === 'node_not_seen' ? 'Node belum pernah online'
       : e.message || 'Gagal';
     alert(msg);

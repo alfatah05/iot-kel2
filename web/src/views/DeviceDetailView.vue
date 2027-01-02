@@ -38,7 +38,7 @@
       <div class="stats">
         <div class="stat"><span>Daya</span><b>{{ ratedWatt }} <small>W</small></b></div>
         <div class="stat"><span>Mode</span><b>{{ bypass ? 'Bypass' : 'Auto' }}</b></div>
-        <div class="stat"><span>Intensitas</span><b>{{ brightness }}%</b></div>
+        <div class="stat"><span>Intensitas</span><b>{{ device.online ? device.bri : brightness }}%</b></div>
       </div>
       <div class="stats" style="margin-top:10px">
         <div class="stat"><span>Fade</span><b>{{ fadeMs === 0 ? 'Langsung' : fadeMs + ' ms' }}</b></div>

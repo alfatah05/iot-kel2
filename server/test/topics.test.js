@@ -18,7 +18,7 @@ test('parseTopic', () => {
 
 test('topicFor & subscriptionTopics', () => {
   assert.equal(topicFor(base, 'n1', 'cmd'), 'iot/n1/cmd');
-  assert.deepEqual(subscriptionTopics(base), ['iot/+/telemetry', 'iot/+/status', 'iot/+/ack', 'iot/+/config']);
+  assert.deepEqual(subscriptionTopics(base), ['iot/+/telemetry', 'iot/+/status', 'iot/+/ack', 'iot/+/config', 'iot/+/claim']);
 });
 
 test('telemetri valid dicatat dan disanitasi', () => {

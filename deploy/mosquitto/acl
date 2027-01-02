@@ -12,5 +12,6 @@ topic readwrite #
 pattern write iot/%u/telemetry
 pattern write iot/%u/status
 pattern write iot/%u/ack
+pattern write iot/%u/claim
 pattern read  iot/%u/cmd
 pattern read  iot/%u/config
