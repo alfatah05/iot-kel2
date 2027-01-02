@@ -10,6 +10,7 @@ const routes = [
   { path: '/profile', name: 'profile', component: () => import('../views/ProfileView.vue'), meta: { hideNav: true } },
   { path: '/notifications', name: 'notifications', component: () => import('../views/NotifView.vue'), meta: { hideNav: true } },
   { path: '/devices/:nodeId', name: 'device', component: () => import('../views/DeviceDetailView.vue'), meta: { hideNav: true } },
+  { path: '/nodes/:nodeId', name: 'node', component: () => import('../views/NodeDetailView.vue'), meta: { hideNav: true } },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ];
 
