@@ -2,17 +2,16 @@
   <div class="view">
     <header class="header">
       <div class="who">
-        <button class="icon-btn glass" type="button" aria-label="Profil" @click="$router.push('/profile')">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/></svg>
-        </button>
         <div class="who-text">
-          <small>Rumah & perangkat</small>
           <strong>Pengaturan</strong>
         </div>
       </div>
       <div class="header-actions">
         <button class="icon-btn glass" type="button" aria-label="Notifikasi" @click="$router.push('/notifications')">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+        </button>
+        <button class="icon-btn glass" type="button" aria-label="Profil" @click="$router.push('/profile')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/></svg>
         </button>
       </div>
     </header>
@@ -42,7 +41,7 @@
     </div>
 
     <div class="sec"><h2>Perangkat</h2><span>{{ devices.length }}</span></div>
-    <div v-if="!devices.length" class="empty">Belum ada perangkat. Claim node dulu agar muncul di sini.</div>
+    <div v-if="!devices.length" class="empty">Belum ada perangkat</div>
     <div v-else class="s-card glass">
       <div
         v-for="d in devices"
@@ -66,8 +65,8 @@
       </div>
     </div>
 
-    <div class="sec"><h2>Node (ESP32)</h2><span>{{ nodesList.length }}</span></div>
-    <div v-if="!nodesList.length" class="empty">Belum ada node yang di-claim. Tekan tombol di bawah.</div>
+    <div class="sec"><h2>Node</h2><span>{{ nodesList.length }}</span></div>
+    <div v-if="!nodesList.length" class="empty">Belum terhubung ke node</div>
     <div v-else class="s-card glass">
       <div
         v-for="n in nodesList"
@@ -108,17 +107,17 @@
       </div>
       <div v-else-if="sheetType === 'rename-node' || sheetType === 'rename-device'" class="field">
         <label>Nama tampilan</label>
-        <div class="field-box glass"><input v-model="draftName" type="text" maxlength="64" :placeholder="sheetType === 'rename-node' ? 'Contoh: ESP Taman' : 'Contoh: Lampu teras'" /></div>
+        <div class="field-box glass"><input v-model="draftName" type="text" maxlength="64" :placeholder="sheetType === 'rename-node' ? 'Contoh: Node Taman' : 'Contoh: Lampu teras'" /></div>
         <p style="margin:6px 0 0;font-size:12px;color:var(--color-fg-muted)">
-          {{ sheetType === 'rename-node' ? 'Hanya nama node (ESP). Perangkat di dalamnya tidak berubah.' : 'Hanya nama perangkat. Nama node tetap.' }}
+          {{ sheetType === 'rename-node' ? 'Hanya nama node. Perangkat di dalamnya tidak berubah.' : 'Hanya nama perangkat. Nama node tetap.' }}
         </p>
       </div>
       <div v-else-if="sheetType === 'claim'" class="field">
         <label>Node ID</label>
-        <div class="field-box glass"><input v-model="claimNodeId" type="text" maxlength="32" placeholder="contoh: lampu1" /></div>
+        <div class="field-box claim-field"><input v-model="claimNodeId" type="text" maxlength="32" placeholder="contoh: lampu1" /></div>
         <label style="margin-top:12px;display:block">PIN claim</label>
-        <div class="field-box glass"><input v-model="claimPin" type="text" maxlength="32" placeholder="PIN dari firmware" inputmode="numeric" /></div>
-        <p style="margin:6px 0 0;font-size:12px;color:var(--color-fg-muted)">PIN ada di config.h firmware (CLAIM_PIN). Node harus sudah pernah online.</p>
+        <div class="field-box claim-field"><input v-model="claimPin" type="text" maxlength="32" placeholder="PIN dari perangkat" inputmode="numeric" /></div>
+        <p style="margin:6px 0 0;font-size:12px;color:var(--color-fg-muted)">Masukkan Node ID dan PIN yang ada di perangkat.</p>
       </div>
       <template #actions>
         <button class="btn-primary" type="button" :disabled="busy" @click="saveSheet">{{ busy ? 'Menyimpan…' : 'Simpan' }}</button>
@@ -212,7 +211,7 @@ function openSheet(type) {
 function openClaim() {
   sheetType.value = 'claim';
   sheetTitle.value = 'Claim node';
-  sheetSub.value = 'Masukkan Node ID dan PIN dari firmware';
+  sheetSub.value = 'Masukkan Node ID dan PIN';
   claimNodeId.value = '';
   claimPin.value = '';
   sheetOpen.value = true;
@@ -290,3 +289,10 @@ onMounted(async () => {
   }
 });
 </script>
+
+<style scoped>
+.claim-field {
+  border: 1px solid var(--color-fg-muted);
+  background: transparent;
+}
+</style>
