@@ -2,17 +2,16 @@
   <div class="view">
     <header class="header">
       <div class="who">
-        <button class="icon-btn glass" type="button" aria-label="Profil" @click="$router.push('/profile')">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/></svg>
-        </button>
         <div class="who-text">
-          <small>Detail penggunaan</small>
           <strong>Usage</strong>
         </div>
       </div>
       <div class="header-actions">
         <button class="icon-btn glass" type="button" aria-label="Notifikasi" @click="$router.push('/notifications')">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+        </button>
+        <button class="icon-btn glass" type="button" aria-label="Profil" @click="$router.push('/profile')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/></svg>
         </button>
       </div>
     </header>
@@ -59,7 +58,7 @@
     </section>
 
     <div class="sec"><h2>Per perangkat</h2><span>{{ usageRows.length }} perangkat</span></div>
-    <div v-if="!usageRows.length" class="empty">Belum ada data penggunaan. Nyalakan perangkat agar tercatat.</div>
+    <div v-if="!usageRows.length" class="empty">Belum ada data penggunaan</div>
     <div v-else class="ulist">
       <article v-for="row in usageRows" :key="row.name + row.room" class="ucard glass">
         <div class="ucard-top">
@@ -98,7 +97,7 @@ const periods = [
   { id: 'month', label: '30 hari' },
 ];
 const live = ref(null);
-const selected = ref(null); // indeks bar yang diklik
+const selected = ref(null);
 
 function fmtKwh(n) {
   const v = Number(n) || 0;
@@ -121,11 +120,9 @@ const labels = {
   month: { label: 'Total 30 hari', axis: ['1', '8', '15', '22', '30'], unit: 'hari' },
 };
 
-// data harian (tab hari ini atau satu hari yang diklik) pakai Wh, selain itu kWh
 const isDaily = computed(() => period.value === 'day' || selected.value !== null);
 const unit = computed(() => (isDaily.value ? 'Wh' : 'kWh'));
 const fmtEnergy = (kwh) => (isDaily.value ? fmtWh(kwh) : fmtKwh(kwh));
-// jumlah hari yang sudah berjalan di periode ini (Senin = 1)
 const daysElapsed = () => (period.value === 'week' ? ((new Date().getDay() + 6) % 7) + 1 : 30);
 
 const current = computed(() => {
@@ -133,7 +130,6 @@ const current = computed(() => {
   const meta = labels[period.value];
   const bars = Array.isArray(d.bars) && d.bars.length ? d.bars.map((h) => Number(h) || 0) : [];
   const total = Number(d.totalKwh) || 0;
-  // hari ini: bagi dengan jam yang sudah berjalan, bukan selalu 24
   const slot = selected.value !== null ? d.slot : null;
   const slots = slot
     ? (period.value === 'day' ? 1 : slot.hours)
@@ -172,9 +168,7 @@ async function load() {
   } catch {
     data = { source: 'error', totalKwh: 0, bars: [], devices: [] };
   }
-  // abaikan balasan lama kalau tab sudah diganti
   if (asked !== period.value || askedSlot !== selected.value) return;
-  // grafik tetap dipertahankan kalau permintaan gagal
   live.value = data;
 }
 
