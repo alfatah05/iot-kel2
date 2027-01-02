@@ -1,19 +1,19 @@
 :root {
-  --color-bg: #050505;
-  --color-bg-elevated: #121212;
+  --color-bg: #000000;
+  --color-bg-elevated: #1c1c1c;
   --color-fg: #ffffff;
   --color-fg-muted: rgba(255, 255, 255, 0.62);
   --color-fg-soft: rgba(255, 255, 255, 0.78);
   --color-fg-inverse: #000000;
 
-  /* Glass tanpa blur: warna + gradien statis (hemat GPU) */
-  --glass-bg: linear-gradient(165deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.045) 48%, rgba(255, 255, 255, 0.06) 100%);
-  --glass-bg-solid: #141414;
-  --glass-border: rgba(255, 255, 255, 0.10);
-  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --glass-nav-bg: linear-gradient(180deg, rgba(36, 36, 36, 0.98) 0%, rgba(22, 22, 22, 0.98) 100%);
-  --glass-nav-border: rgba(255, 255, 255, 0.14);
-  --shadow-float: 0 14px 40px rgba(0, 0, 0, 0.55);
+  /* Flat, no gradients */
+  --glass-bg: none;
+  --glass-bg-solid: #1c1c1c;
+  --glass-border: transparent;
+  --glass-highlight: none;
+  --glass-nav-bg: #1c1c1c;
+  --glass-nav-border: transparent;
+  --shadow-float: none;
 
   --status-ok: #a6ebc0;
   --status-ok-bg: rgba(166, 235, 192, 0.14);
@@ -24,17 +24,17 @@
   --status-idle-fg: rgba(255, 255, 255, 0.72);
   --status-idle-bg: rgba(255, 255, 255, 0.09);
 
-  --surface-subtle: rgba(255, 255, 255, 0.1);
+  --surface-subtle: #1c1c1c;
   --track-bg: rgba(255, 255, 255, 0.12);
   --switch-off-bg: rgba(255, 255, 255, 0.18);
-  --divider: rgba(255, 255, 255, 0.1);
+  --divider: rgba(255, 255, 255, 0.08);
   --chart-bar: rgba(255, 255, 255, 0.3);
   --chart-bar-now: #ffffff;
   --chart-bar-future: rgba(255, 255, 255, 0.1);
-  --glow-strong: rgba(255, 255, 255, 0.16);
-  --glow-soft: rgba(255, 255, 255, 0.09);
-  --fade-1: rgba(5, 5, 5, 0.8);
-  --fade-2: rgba(5, 5, 5, 0.55);
+  --glow-strong: transparent;
+  --glow-soft: transparent;
+  --fade-1: #000000;
+  --fade-2: #000000;
 
   --radius-pill: 999px;
   --radius-xl: 32px;
