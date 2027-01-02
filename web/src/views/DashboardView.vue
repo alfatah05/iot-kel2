@@ -1,22 +1,5 @@
 <template>
   <div class="view">
-    <header class="header">
-      <div class="who">
-        <div class="who-text">
-          <strong>Dashboard</strong>
-        </div>
-      </div>
-      <div class="header-actions">
-        <button class="icon-btn glass" type="button" aria-label="Notifikasi" @click="$router.push('/notifications')">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
-          <span v-if="notifDot" class="dot"></span>
-        </button>
-        <button class="icon-btn glass" type="button" aria-label="Profil" @click="$router.push('/profile')">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/></svg>
-        </button>
-      </div>
-    </header>
-
     <section class="hero glass" aria-label="Penggunaan listrik hari ini">
       <div class="row">
         <span class="label">{{ hourDetail ? `Penggunaan jam ${hourDetail.slot.label}` : 'Penggunaan hari ini' }}</span>
