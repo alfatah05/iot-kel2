@@ -17,12 +17,11 @@ input::placeholder { color: var(--color-fg-muted); }
 
 .app {
   position: relative; z-index: 1; max-width: var(--app-max-width); margin: 0 auto;
-  padding: max(var(--app-gutter), env(safe-area-inset-top)) var(--app-gutter) var(--nav-clearance);
+  padding: max(12px, env(safe-area-inset-top)) var(--app-gutter) var(--nav-clearance);
   display: flex; flex-direction: column; gap: var(--space-4);
 }
 .view { display: flex; flex-direction: column; gap: var(--space-4); }
 .view[hidden] { display: none; }
 
-/* sembunyikan scrollbar (browser & PWA), scroll tetap berfungsi */
 * { scrollbar-width: none; }
 *::-webkit-scrollbar { display: none; }
