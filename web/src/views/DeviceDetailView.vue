@@ -77,7 +77,7 @@
       </div>
     </div>
 
-    <div class="sec"><h2>Daya &amp; sensor</h2></div>
+    <div class="sec"><h2>Daya & sensor</h2></div>
     <div class="s-card glass">
       <button class="s-row" type="button" @click="openWatt">
         <span class="s-label">Daya perangkat</span>
@@ -112,17 +112,17 @@
 
     <BottomSheet v-model="sheetOpen" :title="sheetTitle" :subtitle="sheetSub">
       <template v-if="sheetType === 'watt'">
-        <div class="field"><label>Watt (estimasi)</label><div class="field-box glass"><input v-model.number="draftNum" type="number" min="1" max="5000" step="0.1" /></div></div>
+        <div class="field"><label>Watt (estimasi)</label><div class="field-box claim-field"><input v-model.number="draftNum" type="number" min="1" max="5000" step="0.1" /></div></div>
       </template>
       <template v-else-if="sheetType === 'hold'">
-        <div class="field"><label>Detik tahan setelah gerakan</label><div class="field-box glass"><input v-model.number="draftNum" type="number" min="5" max="3600" /></div></div>
+        <div class="field"><label>Detik tahan setelah gerakan</label><div class="field-box claim-field"><input v-model.number="draftNum" type="number" min="5" max="3600" /></div></div>
       </template>
       <template v-else-if="sheetType === 'sched'">
-        <div class="field"><label>Mulai</label><div class="field-box glass"><input v-model="draftOn" type="time" /></div></div>
-        <div class="field"><label>Selesai</label><div class="field-box glass"><input v-model="draftOff" type="time" /></div></div>
+        <div class="field"><label>Mulai</label><div class="field-box claim-field"><input v-model="draftOn" type="time" /></div></div>
+        <div class="field"><label>Selesai</label><div class="field-box claim-field"><input v-model="draftOff" type="time" /></div></div>
       </template>
       <template v-else-if="sheetType === 'rename'">
-        <div class="field"><label>Nama perangkat</label><div class="field-box glass"><input v-model="draftName" type="text" maxlength="64" placeholder="Contoh: Lampu teras" /></div></div>
+        <div class="field"><label>Nama perangkat</label><div class="field-box claim-field"><input v-model="draftName" type="text" maxlength="64" placeholder="Contoh: Lampu teras" /></div></div>
         <p style="margin:0;font-size:12px;color:var(--color-fg-muted)">Hanya nama perangkat. Nama node ({{ nodeId }}) tidak berubah.</p>
       </template>
       <template #actions>
@@ -168,7 +168,6 @@ const draftName = ref('');
 const nodeId = computed(() => String(route.params.nodeId || ''));
 const liveNode = computed(() => nodes.list.find((x) => x.id === nodeId.value));
 
-/** Nama yang ditampilkan = nama perangkat, bukan nama node */
 const displayName = computed(() => {
   const n = liveNode.value;
   if (!n) return nodeId.value || 'Perangkat';
@@ -327,7 +326,6 @@ async function applySheet() {
     if (!name) return;
     busy.value = true;
     try {
-      // Hanya rename perangkat — jangan ikut rename node
       await nodes.renameDevice(nodeId.value, device.value.devId || 'lampu', name);
     } catch (e) {
       msg.value = e.message || 'Gagal rename';
@@ -364,3 +362,10 @@ async function saveConfig() {
   }
 }
 </script>
+
+<style scoped>
+.claim-field {
+  border: 1px solid var(--color-fg-muted);
+  background: transparent;
+}
+</style>
