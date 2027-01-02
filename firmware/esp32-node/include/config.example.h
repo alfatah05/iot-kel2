@@ -13,7 +13,13 @@
 // Harus sama dengan user di mosquitto passwd. Hanya [A-Za-z0-9_-], maks 32.
 #define NODE_ID "lampu1"
 #define DEV_ID "lampu"
-#define FW_VERSION "0.3.0"
+#define FW_VERSION "0.5.0"
+
+// ---- Claim (multi-user) ----
+// PIN yang harus dimasukkan di web saat claim node.
+// Hanya orang yang flash firmware ini yang tahu PIN-nya.
+// Kosongkan jika tidak ingin claim (node tetap shared).
+#define CLAIM_PIN "123456"
 
 // ---- MQTT broker (VPS) ----
 #define MQTT_HOST "dewa.nbil.my.id"
