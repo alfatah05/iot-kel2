@@ -50,20 +50,20 @@ export function registerAuthRoutes(app, { config }) {
     };
   });
 
-  /** Hanya jika belum ada user sama sekali */
+  /** Registrasi terbuka — setiap akun baru mendapat home sendiri */
   app.post('/api/auth/register', async (req, reply) => {
     if (!isDbAvailable()) {
       return reply.code(503).send({ ok: false, err: 'database_unavailable' });
-    }
-    const countRows = await query(`SELECT COUNT(*) AS c FROM users`);
-    if (Number(countRows?.[0]?.c || 0) > 0) {
-      return reply.code(403).send({ ok: false, err: 'registration_closed' });
     }
     const parsed = registerBody.safeParse(req.body ?? {});
     if (!parsed.success) {
       return reply.code(400).send({ ok: false, err: 'invalid_body' });
     }
     const email = parsed.data.email.toLowerCase().trim();
+    const existing = await query(`SELECT id FROM users WHERE email = ?`, [email]);
+    if (existing?.[0]) {
+      return reply.code(409).send({ ok: false, err: 'email_taken' });
+    }
     const hash = hashPassword(parsed.data.password);
     const name = parsed.data.displayName || email.split('@')[0];
     const result = await query(
@@ -81,7 +81,21 @@ export function registerAuthRoutes(app, { config }) {
       `INSERT INTO user_settings (user_id) VALUES (?) ON DUPLICATE KEY UPDATE user_id = user_id`,
       [userId],
     );
-    await query(`INSERT INTO homes (owner_user_id, name) VALUES (?, 'Rumah Utama')`, [userId]);
+    const homeRes = await query(
+      `INSERT INTO homes (owner_user_id, name) VALUES (?, 'Rumah Utama')`,
+      [userId],
+    );
+    const homeId = homeRes?.insertId;
+    if (homeId) {
+      await query(
+        `INSERT IGNORE INTO home_members (home_id, user_id, role) VALUES (?, ?, 'owner')`,
+        [homeId, userId],
+      );
+      await query(
+        `UPDATE user_settings SET default_home_id = ? WHERE user_id = ?`,
+        [homeId, userId],
+      );
+    }
 
     const token = signToken({ sub: String(userId), email, name }, jwtSecret);
     return {
@@ -114,7 +128,6 @@ export function registerAuthRoutes(app, { config }) {
     if (!u) return reply.code(401).send({ ok: false, err: 'unauthorized' });
     return {
       ok: true,
-      // perpanjang sesi setiap kali aplikasi dibuka
       token: signToken({ sub: String(u.id), email: u.email, name: u.display_name || null }, jwtSecret),
       user: { id: u.id, email: u.email, displayName: u.display_name || u.email.split('@')[0] },
     };
@@ -145,7 +158,6 @@ export function registerAuthRoutes(app, { config }) {
       );
       return { ok: true, settings: defaults, source: 'default' };
     }
-    // query terpisah: kalau migrasi 03 belum dijalankan, setelan lain tetap terbaca
     const volt = await query('SELECT voltage FROM user_settings WHERE user_id = ?', [req.auth.userId]);
     return {
       ok: true,
