@@ -4,6 +4,9 @@
  * SAFE_MODE=1: semua output hanya Serial (pakai data real dari app)
  * SAFE_MODE=0: hardware aktif (opto trigger TRIAC + baca H11AA1)
  * Butuh file root_ca.h di folder yang sama.
+ *
+ * CLAIM_PIN: PIN untuk claim node di web. Hanya orang yang flash firmware ini yang tahu.
+ * Node tidak mengirim PIN ke broker. User memasukkan PIN yang sama di Settings → Claim node.
  */
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
@@ -22,6 +25,9 @@ const char* MQTT_HOST = "dewa.nbil.my.id";
 const int MQTT_PORT = 8883;
 const char* MQTT_USER = "iotadmin";
 const char* MQTT_PASS = "12345678";
+
+// PIN untuk claim node di web. Ganti sebelum flash.
+const char* CLAIM_PIN = "123456";
 
 #define SAFE_MODE 1
 #define MQTT_VERIFY_CA 1
@@ -348,7 +354,8 @@ void connectMqtt() {
 }
 void setup() {
   Serial.begin(115200); delay(800);
-  Serial.printf("\n=== iot-kel2 FW %s SAFE_MODE=%d ===\n", FW_VERSION, SAFE_MODE);
+  Serial.printf("\n=== iot-kel2 FW %s SAFE_MODE=%d NODE=%s ===\n", FW_VERSION, SAFE_MODE, NODE_ID);
+  Serial.printf("CLAIM_PIN=%s  (masukkan ini di web Settings → Claim node)\n", CLAIM_PIN);
   defaultSchedules();
 #if !SAFE_MODE
   pinMode(PIN_OPTO, OUTPUT);
