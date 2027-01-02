@@ -2,15 +2,8 @@
   <div class="view">
     <header class="header">
       <div class="who">
-        <button class="icon-btn glass" type="button" aria-label="Profil" @click="$router.push('/profile')">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/></svg>
-        </button>
         <div class="who-text">
-          <small>{{ greeting }}</small>
-          <strong class="home-trigger" role="button" tabindex="0" :aria-expanded="homeOpen" aria-haspopup="listbox" @click="homeOpen = !homeOpen" @keydown.enter.prevent="homeOpen = !homeOpen">
-            <span>{{ currentHome.name }}</span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.62)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-          </strong>
+          <strong>Dashboard</strong>
         </div>
       </div>
       <div class="header-actions">
@@ -18,10 +11,11 @@
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
           <span v-if="notifDot" class="dot"></span>
         </button>
+        <button class="icon-btn glass" type="button" aria-label="Profil" @click="$router.push('/profile')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/></svg>
+        </button>
       </div>
     </header>
-
-    <HomeDropdown v-model="homeId" :open="homeOpen" :homes="homes" @close="homeOpen = false" @select="onHomeSelect" />
 
     <section class="hero glass" aria-label="Penggunaan listrik hari ini">
       <div class="row">
@@ -86,8 +80,8 @@
       <button v-for="c in roomChips" :key="c" type="button" class="chip" :class="{ active: roomFilter === c }" @click="roomFilter = c">{{ c }}</button>
     </div>
 
-    <div v-if="nodes.loading && !devices.length" class="empty">Memuat node…</div>
-    <div v-else-if="!devices.length" class="empty">Belum ada node online. Nyalakan ESP agar muncul di sini.</div>
+    <div v-if="nodes.loading && !devices.length" class="empty">Memuat…</div>
+    <div v-else-if="!devices.length" class="empty">Belum ada perangkat</div>
     <div v-else class="grid">
       <article
         v-for="d in filteredDevices"
@@ -131,7 +125,6 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import UsageBars from '../components/charts/UsageBars.vue';
-import HomeDropdown from '../components/layout/HomeDropdown.vue';
 import { api } from '../api/client.js';
 import { fmtWh } from '../utils/energi.js';
 import { useSessionStore } from '../stores/session.js';
@@ -142,8 +135,6 @@ const session = useSessionStore();
 const nodes = useNodesStore();
 const busyMap = ref({});
 const roomFilter = ref('Semua');
-const homeOpen = ref(false);
-const homeId = ref('main');
 const usageDay = ref(null);
 const usageMonth = ref(null);
 const notifDot = ref(false);
@@ -161,20 +152,6 @@ function fmtKwh(n) {
   return v.toLocaleString('id-ID', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
-const homes = computed(() => [
-  { id: 'main', name: 'Rumah Utama', sub: `${nodes.onlineCount} online · ${nodes.list.length} node` },
-]);
-const currentHome = computed(() => homes.value.find((h) => h.id === homeId.value) || homes.value[0]);
-
-const hour = new Date().getHours();
-const greeting = computed(() => {
-  const who = session.user?.displayName || 'Pengguna';
-  if (hour < 11) return `Selamat pagi, ${who}`;
-  if (hour < 15) return `Selamat siang, ${who}`;
-  if (hour < 19) return `Selamat sore, ${who}`;
-  return `Selamat malam, ${who}`;
-});
-
 const hourBars = computed(() => {
   const bars = usageDay.value?.bars;
   if (Array.isArray(bars) && bars.length >= 12) {
@@ -191,7 +168,6 @@ const todayWhLabel = computed(() => fmtWh(shownKwh.value));
 
 const selectedHour = ref(null);
 const hourData = ref(null);
-// hanya dipakai kalau balasannya cocok dengan bar yang sedang dipilih
 const hourDetail = computed(() =>
   selectedHour.value !== null && hourData.value?.slot?.index === selectedHour.value ? hourData.value : null,
 );
@@ -248,7 +224,6 @@ const activeCount = computed(() => devices.value.filter((d) => d.on && d.online)
 const totalCount = computed(() => devices.value.length);
 const deviceDots = computed(() => devices.value.slice(0, 8).map((d) => ({ on: d.on && d.online, offline: !d.online })));
 const watts = computed(() => devices.value.filter((d) => d.on && d.online).reduce((s, d) => s + (Number(d.watt) || 0), 0));
-// tegangan dari Pengaturan, arus = daya / tegangan (perkiraan, bukan sensor)
 const volts = computed(() => Number(session.settings?.voltage) || 220);
 const amps = computed(() =>
   (watts.value / volts.value).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
@@ -263,7 +238,7 @@ const alerts = computed(() => {
     out.push({ id: 'db', level: 'error', title: 'Database terputus', sub: 'Pemakaian tidak tercatat', to: '/usage' });
   }
   for (const n of nodes.list.filter((x) => !x.online)) {
-    out.push({ id: `off-${n.id}`, level: 'error', title: `${n.name || n.id} offline`, sub: 'Cek daya dan WiFi ESP', to: `/devices/${n.id}` });
+    out.push({ id: `off-${n.id}`, level: 'error', title: `${n.name || n.id} offline`, sub: 'Cek daya dan koneksi', to: `/devices/${n.id}` });
   }
   return [...out, ...usageAlerts.value];
 });
@@ -277,16 +252,6 @@ async function loadNotif() {
   } catch {
     usageAlerts.value = [];
   }
-}
-
-function onHomeSelect(h) {
-  homeId.value = h.id;
-  homeOpen.value = false;
-}
-function onDocClick(e) {
-  if (!homeOpen.value) return;
-  if (e.target.closest?.('.home-dd') || e.target.closest?.('.home-trigger')) return;
-  homeOpen.value = false;
 }
 
 async function loadUsage() {
@@ -317,7 +282,6 @@ async function onToggle(d) {
 }
 
 onMounted(() => {
-  document.addEventListener('click', onDocClick);
   loadUsage();
   loadNotif();
   session.refreshSettings();
@@ -329,7 +293,6 @@ onMounted(() => {
   }, 15_000);
 });
 onUnmounted(() => {
-  document.removeEventListener('click', onDocClick);
   clearInterval(refreshTimer);
 });
 </script>
