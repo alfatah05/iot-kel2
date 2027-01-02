@@ -69,7 +69,15 @@
     <div class="sec"><h2>Node (ESP32)</h2><span>{{ nodesList.length }}</span></div>
     <div v-if="!nodesList.length" class="empty">Belum ada node yang di-claim. Tekan tombol di bawah.</div>
     <div v-else class="s-card glass">
-      <div v-for="n in nodesList" :key="n.id" class="s-dev">
+      <div
+        v-for="n in nodesList"
+        :key="n.id"
+        class="s-dev"
+        role="button"
+        tabindex="0"
+        @click="$router.push(`/nodes/${n.id}`)"
+        @keydown.enter.prevent="$router.push(`/nodes/${n.id}`)"
+      >
         <div class="dev-ic" :class="n.online ? 'on' : 'offline'" aria-hidden="true">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="7" width="14" height="10" rx="2"/><path d="M9 17v2"/><path d="M15 17v2"/><path d="M9 12h6"/></svg>
         </div>
