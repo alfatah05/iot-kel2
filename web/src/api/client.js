@@ -44,7 +44,6 @@ async function request(path, { method = 'GET', body, auth = true } = {}) {
     data = { raw: text };
   }
   if (!r.ok) {
-    // sesi kedaluwarsa: kembali ke halaman login
     if (r.status === 401 && auth) {
       setToken('');
       setStoredUser(null);
@@ -73,6 +72,7 @@ export const api = {
   saveSettings: (body) => request('/api/settings', { method: 'PUT', body }),
   nodes: () => request('/api/nodes'),
   node: (id) => request(`/api/nodes/${encodeURIComponent(id)}`),
+  claimNode: (nodeId, pin) => request('/api/nodes/claim', { method: 'POST', body: { nodeId, pin } }),
   cmd: (id, body) => request(`/api/nodes/${encodeURIComponent(id)}/cmd`, { method: 'POST', body }),
   config: (id, body) => request(`/api/nodes/${encodeURIComponent(id)}/config`, { method: 'PUT', body }),
   renameNode: (id, name) =>
