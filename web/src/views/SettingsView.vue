@@ -42,7 +42,7 @@
     </div>
 
     <div class="sec"><h2>Perangkat</h2><span>{{ devices.length }}</span></div>
-    <div v-if="!devices.length" class="empty">Belum ada perangkat. Nyalakan ESP agar muncul otomatis.</div>
+    <div v-if="!devices.length" class="empty">Belum ada perangkat. Claim node dulu agar muncul di sini.</div>
     <div v-else class="s-card glass">
       <div
         v-for="d in devices"
@@ -67,7 +67,7 @@
     </div>
 
     <div class="sec"><h2>Node (ESP32)</h2><span>{{ nodesList.length }}</span></div>
-    <div v-if="!nodesList.length" class="empty">Belum ada node. Upload firmware dengan NODE_ID baru.</div>
+    <div v-if="!nodesList.length" class="empty">Belum ada node yang di-claim. Tekan tombol di bawah.</div>
     <div v-else class="s-card glass">
       <div v-for="n in nodesList" :key="n.id" class="s-dev">
         <div class="dev-ic" :class="n.online ? 'on' : 'offline'" aria-hidden="true">
@@ -83,6 +83,7 @@
         </button>
       </div>
     </div>
+    <button class="btn-glass glass" type="button" style="margin-top:8px" @click="openClaim">+ Claim node</button>
 
     <BottomSheet v-model="sheetOpen" :title="sheetTitle" :subtitle="sheetSub">
       <div v-if="sheetType === 'tarif'" class="field">
@@ -103,6 +104,13 @@
         <p style="margin:6px 0 0;font-size:12px;color:var(--color-fg-muted)">
           {{ sheetType === 'rename-node' ? 'Hanya nama node (ESP). Perangkat di dalamnya tidak berubah.' : 'Hanya nama perangkat. Nama node tetap.' }}
         </p>
+      </div>
+      <div v-else-if="sheetType === 'claim'" class="field">
+        <label>Node ID</label>
+        <div class="field-box glass"><input v-model="claimNodeId" type="text" maxlength="32" placeholder="contoh: lampu1" /></div>
+        <label style="margin-top:12px;display:block">PIN claim</label>
+        <div class="field-box glass"><input v-model="claimPin" type="text" maxlength="32" placeholder="PIN dari firmware" inputmode="numeric" /></div>
+        <p style="margin:6px 0 0;font-size:12px;color:var(--color-fg-muted)">PIN ada di config.h firmware (CLAIM_PIN). Node harus sudah pernah online.</p>
       </div>
       <template #actions>
         <button class="btn-primary" type="button" :disabled="busy" @click="saveSheet">{{ busy ? 'Menyimpan…' : 'Simpan' }}</button>
@@ -130,6 +138,8 @@ const voltage = ref(220);
 const busy = ref(false);
 const draftName = ref('');
 const renameTarget = ref(null);
+const claimNodeId = ref('');
+const claimPin = ref('');
 
 const devices = computed(() => {
   const out = [];
@@ -137,7 +147,6 @@ const devices = computed(() => {
     const nodeLabel = n.name && n.name !== n.id ? n.name : n.id;
     const devs = n.devs?.length ? n.devs : [{ id: 'lampu', on: false }];
     for (const d of devs) {
-      // Nama perangkat: prefer display name perangkat, jangan pakai nama node
       const deviceName =
         (d.name && d.name !== d.id ? d.name : null) ||
         d.id ||
@@ -158,7 +167,6 @@ const devices = computed(() => {
 const nodesList = computed(() =>
   nodes.list.map((n) => ({
     id: n.id,
-    // Nama node: prefer display name node; jangan ambil dari device
     name: n.name && n.name !== n.id ? n.name : n.id,
     online: Boolean(n.online),
     fw: n.fw,
@@ -190,6 +198,15 @@ function openSheet(type) {
     sheetSub.value = 'Dipakai untuk perkiraan arus';
     draft.value = voltage.value;
   }
+  sheetOpen.value = true;
+}
+
+function openClaim() {
+  sheetType.value = 'claim';
+  sheetTitle.value = 'Claim node';
+  sheetSub.value = 'Masukkan Node ID dan PIN dari firmware';
+  claimNodeId.value = '';
+  claimPin.value = '';
   sheetOpen.value = true;
 }
 
@@ -236,10 +253,20 @@ async function saveSheet() {
       const name = draftName.value.trim();
       if (!name) return;
       await nodes.renameDevice(renameTarget.value.nodeId, renameTarget.value.devId, name);
+    } else if (sheetType.value === 'claim') {
+      const nid = claimNodeId.value.trim();
+      const pin = claimPin.value.trim();
+      if (!nid || !pin) throw new Error('Node ID dan PIN wajib');
+      await api.claimNode(nid, pin);
+      await nodes.fetchAll();
     }
     sheetOpen.value = false;
   } catch (e) {
-    alert(e.message || 'Gagal menyimpan');
+    const msg = e.data?.err === 'already_claimed' ? 'Node sudah di-claim orang lain'
+      : e.data?.err === 'bad_pin' ? 'PIN salah'
+      : e.data?.err === 'node_not_seen' ? 'Node belum pernah online'
+      : e.message || 'Gagal';
+    alert(msg);
   } finally {
     busy.value = false;
   }
