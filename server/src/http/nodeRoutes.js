@@ -3,6 +3,7 @@ import { createAuthGuard } from './authPlugin.js';
 import { query, isDbAvailable } from '../db/pool.js';
 import { logUserActivity } from '../db/writer.js';
 import { configChanges, manualEvent } from '../services/activity.js';
+import { hashPassword, verifyPassword } from '../services/authCrypto.js';
 
 const PROTOCOL_VERSION = 2;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -49,6 +50,31 @@ const nameBody = z.object({
   name: z.string().trim().min(1).max(64),
 });
 
+const claimBody = z.object({
+  nodeId: z.string().min(1).max(32),
+  pin: z.string().min(4).max(32),
+});
+
+async function getUserHomeIds(userId) {
+  if (!isDbAvailable() || !userId) return [];
+  const rows = await query(
+    `SELECT home_id FROM home_members WHERE user_id = ?`,
+    [userId],
+  );
+  return (rows || []).map((r) => r.home_id);
+}
+
+async function userOwnsNode(userId, nodeId) {
+  if (!isDbAvailable() || !userId) return false;
+  const homes = await getUserHomeIds(userId);
+  if (!homes.length) return false;
+  const rows = await query(
+    `SELECT id FROM nodes WHERE id = ? AND home_id IN (${homes.map(() => '?').join(',')})`,
+    [nodeId, ...homes],
+  );
+  return Boolean(rows?.[0]);
+}
+
 async function loadNamesIntoRegistry(registry) {
   if (!isDbAvailable()) return;
   const nodes = (await query('SELECT id, name FROM nodes')) || [];
@@ -67,20 +93,78 @@ export function registerNodeRoutes(app, { registry, bridge, config }) {
   app.register(async (api) => {
     api.addHook('onRequest', authGuard);
 
-    api.get('/api/nodes', async () => {
+    api.get('/api/nodes', async (req) => {
       await loadNamesIntoRegistry(registry);
-      return { ok: true, nodes: registry.list() };
+      const all = registry.list();
+      if (req.auth?.type === 'api') return { ok: true, nodes: all };
+      const homes = await getUserHomeIds(req.auth?.userId);
+      if (!homes.length) return { ok: true, nodes: [] };
+      const owned = await query(
+        `SELECT id FROM nodes WHERE home_id IN (${homes.map(() => '?').join(',')})`,
+        homes,
+      );
+      const ownedIds = new Set((owned || []).map((r) => r.id));
+      return { ok: true, nodes: all.filter((n) => ownedIds.has(n.id)) };
     });
 
     api.get('/api/nodes/:id', async (req, reply) => {
       await loadNamesIntoRegistry(registry);
       const snap = registry.snapshot(req.params.id);
       if (!snap) return reply.code(404).send({ ok: false, err: 'node_not_found' });
+      if (req.auth?.type !== 'api' && !(await userOwnsNode(req.auth?.userId, req.params.id))) {
+        return reply.code(403).send({ ok: false, err: 'not_owner' });
+      }
       return { ok: true, node: snap };
+    });
+
+    api.post('/api/nodes/claim', async (req, reply) => {
+      if (req.auth?.type !== 'user') {
+        return reply.code(403).send({ ok: false, err: 'user_required' });
+      }
+      if (!isDbAvailable()) {
+        return reply.code(503).send({ ok: false, err: 'database_unavailable' });
+      }
+      const parsed = claimBody.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({ ok: false, err: 'invalid_body' });
+      }
+      const { nodeId, pin } = parsed.data;
+      if (!registry.has(nodeId) && !(await query('SELECT id FROM nodes WHERE id = ?', [nodeId]))?.[0]) {
+        return reply.code(404).send({ ok: false, err: 'node_not_seen' });
+      }
+      const existing = await query('SELECT home_id, claim_pin_hash FROM nodes WHERE id = ?', [nodeId]);
+      const row = existing?.[0];
+      if (row?.home_id) {
+        return reply.code(409).send({ ok: false, err: 'already_claimed' });
+      }
+      const pinHash = row?.claim_pin_hash;
+      if (pinHash && !verifyPassword(pin, pinHash)) {
+        return reply.code(403).send({ ok: false, err: 'bad_pin' });
+      }
+      const homes = await getUserHomeIds(req.auth.userId);
+      const homeId = homes[0];
+      if (!homeId) {
+        return reply.code(400).send({ ok: false, err: 'no_home' });
+      }
+      const newHash = pinHash || hashPassword(pin);
+      await query(
+        `INSERT INTO nodes (id, name, home_id, claim_pin_hash, claimed_at, last_status, updated_at)
+         VALUES (?, ?, ?, ?, UNIX_TIMESTAMP(), 'offline', UNIX_TIMESTAMP())
+         ON DUPLICATE KEY UPDATE
+           home_id = VALUES(home_id),
+           claim_pin_hash = COALESCE(claim_pin_hash, VALUES(claim_pin_hash)),
+           claimed_at = UNIX_TIMESTAMP(),
+           updated_at = UNIX_TIMESTAMP()`,
+        [nodeId, nodeId, homeId, newHash],
+      );
+      return { ok: true, nodeId, homeId };
     });
 
     api.put('/api/nodes/:id/name', async (req, reply) => {
       const nodeId = req.params.id;
+      if (req.auth?.type !== 'api' && !(await userOwnsNode(req.auth?.userId, nodeId))) {
+        return reply.code(403).send({ ok: false, err: 'not_owner' });
+      }
       if (!registry.has(nodeId)) registry.ensure(nodeId);
       const parsed = nameBody.safeParse(req.body ?? {});
       if (!parsed.success) {
@@ -102,6 +186,9 @@ export function registerNodeRoutes(app, { registry, bridge, config }) {
     api.put('/api/nodes/:id/devices/:devId/name', async (req, reply) => {
       const nodeId = req.params.id;
       const devId = req.params.devId;
+      if (req.auth?.type !== 'api' && !(await userOwnsNode(req.auth?.userId, nodeId))) {
+        return reply.code(403).send({ ok: false, err: 'not_owner' });
+      }
       if (!registry.has(nodeId)) registry.ensure(nodeId);
       const parsed = nameBody.safeParse(req.body ?? {});
       if (!parsed.success) {
@@ -122,6 +209,9 @@ export function registerNodeRoutes(app, { registry, bridge, config }) {
 
     api.post('/api/nodes/:id/cmd', async (req, reply) => {
       const nodeId = req.params.id;
+      if (req.auth?.type !== 'api' && !(await userOwnsNode(req.auth?.userId, nodeId))) {
+        return reply.code(403).send({ ok: false, err: 'not_owner' });
+      }
       if (!registry.has(nodeId)) registry.ensure(nodeId);
 
       const parsed = cmdBody.safeParse(req.body ?? {});
@@ -133,7 +223,6 @@ export function registerNodeRoutes(app, { registry, bridge, config }) {
       const cmd = { v: PROTOCOL_VERSION, t: 'cmd', id, dev: parsed.data.dev, action: parsed.data.action };
       if (parsed.data.action === 'set') cmd.on = parsed.data.on;
 
-      // keadaan sebelum perintah, untuk dicatat di Aktivitas
       const before = registry.snapshot(nodeId);
       const event = manualEvent(cmd, before?.devs?.find((d) => d.id === cmd.dev), before?.mode);
 
@@ -151,6 +240,9 @@ export function registerNodeRoutes(app, { registry, bridge, config }) {
 
     api.put('/api/nodes/:id/config', async (req, reply) => {
       const nodeId = req.params.id;
+      if (req.auth?.type !== 'api' && !(await userOwnsNode(req.auth?.userId, nodeId))) {
+        return reply.code(403).send({ ok: false, err: 'not_owner' });
+      }
       if (!registry.has(nodeId)) registry.ensure(nodeId);
 
       const parsed = configBody.safeParse(req.body ?? {});
@@ -168,7 +260,6 @@ export function registerNodeRoutes(app, { registry, bridge, config }) {
           off: s.off,
           enabled: s.enabled !== false && s.en !== 0 && s.en !== false,
         }));
-        // jangan kirim 'sched' lama: firmware membacanya sebagai jadwal tambahan yang aktif
         delete merged.sched;
       } else if (merged.sched) {
         merged.schedules = [
