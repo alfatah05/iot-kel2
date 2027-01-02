@@ -73,6 +73,7 @@ export const api = {
   nodes: () => request('/api/nodes'),
   node: (id) => request(`/api/nodes/${encodeURIComponent(id)}`),
   claimNode: (nodeId, pin) => request('/api/nodes/claim', { method: 'POST', body: { nodeId, pin } }),
+  unclaimNode: (nodeId) => request(`/api/nodes/${encodeURIComponent(nodeId)}/unclaim`, { method: 'POST' }),
   cmd: (id, body) => request(`/api/nodes/${encodeURIComponent(id)}/cmd`, { method: 'POST', body }),
   config: (id, body) => request(`/api/nodes/${encodeURIComponent(id)}/config`, { method: 'PUT', body }),
   renameNode: (id, name) =>
